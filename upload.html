@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>Mux upload test</title>
+    <script src="https://cdn.jsdelivr.net/npm/@mux/mux-uploader"></script>
+  </head>
+  <body style="font-family: sans-serif; max-width: 600px; margin: 40px auto">
+    <h3>Upload a video</h3>
+    <p>1. Paste the <code>upload_url</code> from Postman:</p>
+    <input
+      id="url"
+      style="width: 100%"
+      placeholder="https://direct-uploads..."
+    />
+    <p>2. Choose your file:</p>
+    <mux-uploader id="up"></mux-uploader>
+
+    <script>
+      const up = document.getElementById("up");
+      document.getElementById("url").addEventListener("change", (e) => {
+        up.endpoint = e.target.value.trim();
+      });
+      up.addEventListener("success", () => alert("Upload finished"));
+    </script>
+  </body>
+</html>
