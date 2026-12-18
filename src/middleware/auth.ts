@@ -3,7 +3,10 @@ import { supabaseAdmin } from "../config/supabase";
 
 export type Role = "user" | "admin";
 
-export interface AuthRequest extends Request {
+// export interface AuthRequest extends Request {
+//   user?: { id: string; email?: string; role: Role };
+// }
+export interface AuthRequest<P = Record<string, string>> extends Request<P> {
   user?: { id: string; email?: string; role: Role };
 }
 
