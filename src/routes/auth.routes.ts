@@ -2,7 +2,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { anonClient } from "../config/supabase";
 import { requireAuth, AuthRequest } from "../middleware/auth";
-
+import { permissionsFor } from "../services/permissions";
 const router = Router();
 
 const creds = z.object({
@@ -23,7 +23,11 @@ router.post("/register", async (req, res) => {
     options: { data: { full_name } },
   });
   if (error) return res.status(400).json({ message: error.message });
-  res.status(201).json({ user: data.user });
+  res.status(201).json({
+    id: data.user?.id,
+    email: data.user?.email,
+    confirmation_required: !data.session,
+  });
 });
 
 router.post("/login", async (req, res) => {
@@ -58,6 +62,9 @@ router.post("/refresh", async (req, res) => {
   });
 });
 
-router.get("/me", requireAuth, (req: AuthRequest, res) => res.json(req.user));
+// router.get("/me", requireAuth, (req: AuthRequest, res) => res.json(req.user));
+router.get("/me", requireAuth, (req: AuthRequest, res) =>
+  res.json({ ...req.user, permissions: permissionsFor(req.user!.roles) })
+);
 
 export default router;
