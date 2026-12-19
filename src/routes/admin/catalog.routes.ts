@@ -5,6 +5,7 @@ import { HttpError } from "../../middleware/error";
 import { uuidParam } from "../../middleware/validate";
 import { paging } from "../../utils/paging";
 import { deleteMediaAsset } from "../../services/media.service";
+import { requirePermission } from "../../middleware/auth";
 
 const router = Router();
 router.param("id", uuidParam);
@@ -137,7 +138,7 @@ function crud({
     res.json(data);
   });
 
-  router.post(path, async (req, res) => {
+  router.post(path, requirePermission("film:write"), async (req, res) => {
     const parsed = full.safeParse(req.body);
     if (!parsed.success) return res.status(400).json(parsed.error.flatten());
     const { category_ids, ...fields } = parsed.data as any;
@@ -155,55 +156,63 @@ function crud({
     res.status(201).json(data);
   });
 
-  router.patch(`${path}/:id`, async (req, res) => {
-    const parsed = full.partial().safeParse(req.body);
-    if (!parsed.success) return res.status(400).json(parsed.error.flatten());
-    const { category_ids, ...fields } = parsed.data as any;
+  router.patch(
+    `${path}/:id`,
+    requirePermission("film:write"),
+    async (req, res) => {
+      const parsed = full.partial().safeParse(req.body);
+      if (!parsed.success) return res.status(400).json(parsed.error.flatten());
+      const { category_ids, ...fields } = parsed.data as any;
 
-    const { data: existing } = await supabaseAdmin
-      .from(table)
-      .select("*")
-      .eq("id", req.params.id)
-      .maybeSingle();
-    if (!existing) return res.status(404).json({ message: "Not found" });
-
-    if (hasMedia) {
-      const next = { ...existing, ...fields };
-      if (next.status === "published")
-        await assertPublishable(next.media_asset_id);
-    }
-
-    let row = existing;
-    if (Object.keys(fields).length) {
-      const { data, error } = await supabaseAdmin
+      const { data: existing } = await supabaseAdmin
         .from(table)
-        .update(fields)
-        .eq("id", existing.id)
-        .select()
-        .single();
-      if (error) return res.status(400).json({ message: error.message });
-      row = data;
+        .select("*")
+        .eq("id", req.params.id)
+        .maybeSingle();
+      if (!existing) return res.status(404).json({ message: "Not found" });
+
+      if (hasMedia) {
+        const next = { ...existing, ...fields };
+        if (next.status === "published")
+          await assertPublishable(next.media_asset_id);
+      }
+
+      let row = existing;
+      if (Object.keys(fields).length) {
+        const { data, error } = await supabaseAdmin
+          .from(table)
+          .update(fields)
+          .eq("id", existing.id)
+          .select()
+          .single();
+        if (error) return res.status(400).json({ message: error.message });
+        row = data;
+      }
+      if (join && category_ids) await setCategories(join, row.id, category_ids);
+      res.json(row);
     }
-    if (join && category_ids) await setCategories(join, row.id, category_ids);
-    res.json(row);
-  });
+  );
 
-  router.delete(`${path}/:id`, async (req, res) => {
-    const { data: existing } = await supabaseAdmin
-      .from(table)
-      .select("*")
-      .eq("id", req.params.id)
-      .maybeSingle();
-    if (!existing) return res.status(404).json({ message: "Not found" });
+  router.delete(
+    `${path}/:id`,
+    requirePermission("film:write"),
+    async (req, res) => {
+      const { data: existing } = await supabaseAdmin
+        .from(table)
+        .select("*")
+        .eq("id", req.params.id)
+        .maybeSingle();
+      if (!existing) return res.status(404).json({ message: "Not found" });
 
-    const { error } = await supabaseAdmin
-      .from(table)
-      .delete()
-      .eq("id", existing.id);
-    if (error) return res.status(400).json({ message: error.message });
-    if (hasMedia) await deleteMediaAsset(existing.media_asset_id);
-    res.status(204).send();
-  });
+      const { error } = await supabaseAdmin
+        .from(table)
+        .delete()
+        .eq("id", existing.id);
+      if (error) return res.status(400).json({ message: error.message });
+      if (hasMedia) await deleteMediaAsset(existing.media_asset_id);
+      res.status(204).send();
+    }
+  );
 }
 
 crud({ path: "/categories", table: "categories", schema: categorySchema });

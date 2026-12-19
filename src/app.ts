@@ -9,8 +9,8 @@ import catalogRoutes from "./routes/catalog.routes";
 import playbackRoutes from "./routes/playback.routes";
 import webhookRoutes from "./routes/webhooks.routes";
 import adminRoutes from "./routes/admin";
-import cardRoutes from "./routes/cards.routes";
 import { notFound, errorHandler } from "./middleware/error";
+import contentPublicRoutes from "./routes/content.public.routes";
 
 const app = express();
 
@@ -35,7 +35,9 @@ app.use("/api/auth", authLimiter, authRoutes);
 app.use("/api", catalogRoutes);
 app.use("/api", playbackRoutes);
 app.use("/api/admin", adminRoutes);
-app.use("/api", cardRoutes);
+app.use("/api", contentPublicRoutes); // before catalog: it owns the public /ui-text route
+app.use("/api", catalogRoutes);
+app.use("/api", playbackRoutes);
 
 app.use(notFound);
 app.use(errorHandler);
