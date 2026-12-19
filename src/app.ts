@@ -1,7 +1,8 @@
 import express from "express";
 import cors from "cors";
 import helmet from "helmet";
-import rateLimit from "express-rate-limit";
+// import rateLimit from "express-rate-limit";
+import { rateLimit } from "express-rate-limit";
 import { env } from "./config/env";
 import authRoutes from "./routes/auth.routes";
 import catalogRoutes from "./routes/catalog.routes";
@@ -9,6 +10,7 @@ import playbackRoutes from "./routes/playback.routes";
 import webhookRoutes from "./routes/webhooks.routes";
 import adminRoutes from "./routes/admin";
 import { notFound, errorHandler } from "./middleware/error";
+import contentPublicRoutes from "./routes/content.public.routes";
 
 const app = express();
 
@@ -33,6 +35,9 @@ app.use("/api/auth", authLimiter, authRoutes);
 app.use("/api", catalogRoutes);
 app.use("/api", playbackRoutes);
 app.use("/api/admin", adminRoutes);
+app.use("/api", contentPublicRoutes); // before catalog: it owns the public /ui-text route
+app.use("/api", catalogRoutes);
+app.use("/api", playbackRoutes);
 
 app.use(notFound);
 app.use(errorHandler);
