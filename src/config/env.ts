@@ -12,6 +12,9 @@ const schema = z.object({
   MUX_SIGNING_KEY: z.string().min(1),
   MUX_PRIVATE_KEY: z.string().min(1),
   MUX_WEBHOOK_SECRET: z.string().optional(),
+  MT_PROVIDER: z.enum(["none", "deepl", "google", "anthropic"]).default("none"),
+  MT_API_KEY: z.string().optional(),
+  MT_MODEL: z.string().default("claude-sonnet-5-5"),
 });
 
 const parsed = schema.safeParse(process.env);

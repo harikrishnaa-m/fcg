@@ -1,6 +1,6 @@
 /* "00:05" or "1:02:03" -> seconds */
 export function parseTimestamp(v: string | number): number {
-  if (typeof v === "number") return v;
+  if (typeof v === "number") return Math.round(v);
   return v
     .split(":")
     .map(Number)

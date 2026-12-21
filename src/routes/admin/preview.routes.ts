@@ -72,7 +72,7 @@ router.get("/preview/videos/:videoId", async (req, res) => {
     .from("content_items")
     .select(SELECT)
     .eq("video_id", req.params.videoId)
-    .order("anchor_seconds", { ascending: true, nullsFirst: false })
+    .order("anchor_ms", { ascending: true, nullsFirst: false })
     .order("sort_order")
     .order("created_at");
   if (type) items = items.eq("type", type);

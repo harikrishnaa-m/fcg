@@ -5,11 +5,13 @@ import { requireAuth } from "../middleware/auth";
 import { uuidParam } from "../middleware/validate";
 import {
   CONTENT_TYPES,
+  LOCALES,
   pickLocale,
   pickTranslation,
   presentItem,
   versionsByIds,
 } from "../services/content.service";
+import { LOCALE_LABELS } from "../services/subtitles.service";
 
 const router = Router();
 router.param("id", uuidParam);
@@ -57,7 +59,7 @@ async function liveContent(videoId: string, locale: string, type?: string) {
       "*, card:cards(*), translations:content_translations(locale, live_version_id)"
     )
     .eq("video_id", videoId)
-    .order("anchor_seconds", { ascending: true, nullsFirst: false })
+    .order("anchor_ms", { ascending: true, nullsFirst: false })
     .order("sort_order")
     .order("created_at");
   if (type) q = q.eq("type", type);
@@ -128,5 +130,56 @@ router.get("/videos/:id/cards", requireAuth, async (req, res) => {
     await liveContent(req.params.id, pickLocale(req.query.locale), "card")
   );
 });
+
+// the subtitle menu for the player
+router.get("/videos/:id/subtitles", requireAuth, async (req, res) => {
+  if (!(await publishedVideo(req.params.id)))
+    return res.status(404).json({ message: "Video not found" });
+
+  const { data, error } = await supabaseAdmin
+    .from("subtitle_tracks")
+    .select("locale,published_at")
+    .eq("video_id", req.params.id)
+    .not("published_vtt", "is", null);
+  if (error) throw error;
+
+  res.json(
+    (data ?? []).map((t: any) => ({
+      locale: t.locale,
+      label: LOCALE_LABELS[t.locale] ?? t.locale,
+      kind: "subtitles",
+      default: t.locale === "en",
+      url: `/api/videos/${req.params.id}/subtitles/${t.locale}/vtt`,
+    }))
+  );
+});
+
+// the published WebVTT file for one language
+router.get(
+  "/videos/:id/subtitles/:locale/vtt",
+  requireAuth,
+  async (req, res) => {
+    if (!(LOCALES as readonly string[]).includes(req.params.locale))
+      return res
+        .status(400)
+        .json({ message: `locale must be one of: ${LOCALES.join(", ")}` });
+    if (!(await publishedVideo(req.params.id)))
+      return res.status(404).json({ message: "Video not found" });
+
+    const { data } = await supabaseAdmin
+      .from("subtitle_tracks")
+      .select("published_vtt")
+      .eq("video_id", req.params.id)
+      .eq("locale", req.params.locale)
+      .maybeSingle();
+    if (!data?.published_vtt)
+      return res.status(404).json({ message: "No subtitles in this language" });
+
+    res
+      .set("Content-Type", "text/vtt; charset=utf-8")
+      .set("Cache-Control", "private, max-age=60")
+      .send(data.published_vtt);
+  }
+);
 
 export default router;

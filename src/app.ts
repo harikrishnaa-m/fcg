@@ -11,6 +11,8 @@ import webhookRoutes from "./routes/webhooks.routes";
 import adminRoutes from "./routes/admin";
 import { notFound, errorHandler } from "./middleware/error";
 import contentPublicRoutes from "./routes/content.public.routes";
+import filmPublicRoutes from "./routes/film.public.routes";
+import timelinePublicRoutes from "./routes/timeline.public.routes";
 
 const app = express();
 
@@ -36,6 +38,8 @@ app.use("/api", catalogRoutes);
 app.use("/api", playbackRoutes);
 app.use("/api/admin", adminRoutes);
 app.use("/api", contentPublicRoutes); // before catalog: it owns the public /ui-text route
+app.use("/api", timelinePublicRoutes);
+app.use("/api", filmPublicRoutes);
 app.use("/api", catalogRoutes);
 app.use("/api", playbackRoutes);
 
