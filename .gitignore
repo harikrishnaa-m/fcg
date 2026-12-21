@@ -72,3 +72,11 @@ runtime/
 
 # Database backups
 *.dump
+
+# Last healthy deploy on the server (deploy/deploy.sh)
+.deploy-state
+
+# SSH keys for deployment must never be committed
+genesis-actions*
+*.pem
+id_ed25519*

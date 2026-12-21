@@ -1,48 +1,136 @@
-name: Deploy to VPS
+name: Build and deploy
 
-# Manual by default: Actions > "Deploy to VPS" > Run workflow.
-# To deploy on every push to main, add:  push: { branches: [main] }
+# Every push to main is checked, built into images, pushed to GHCR and deployed.
+# Run it by hand (Actions > Build and deploy > Run workflow) to redeploy, or to
+# roll back by entering an older commit SHA.
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
     inputs:
-      branch:
-        description: Branch to deploy
+      ref:
+        description: Branch, tag or commit SHA to deploy (an older SHA rolls back)
         default: main
         required: true
 
+# one production deploy at a time; a newer push waits for the running one
 concurrency:
   group: deploy-production
   cancel-in-progress: false
 
+permissions:
+  contents: read
+
 jobs:
-  typecheck:
+  check:
+    name: Typecheck and build
     runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.sha.outputs.sha }}
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.branch }}
+          ref: ${{ inputs.ref || github.sha }}
+      - id: sha
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
       - run: npm ci
       - run: npm run typecheck
+      - run: npm run build
+
+  images:
+    name: Build and push images
+    needs: check
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.check.outputs.sha }}
+      - name: Image path
+        run: echo "IMAGE_REPO=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: API image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: api
+          platforms: linux/amd64
+          push: true
+          tags: ${{ env.IMAGE_REPO }}/api:${{ needs.check.outputs.sha }}
+          labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
+          cache-from: type=gha,scope=genesis
+          cache-to: type=gha,scope=genesis,mode=max
+      - name: Worker image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: worker
+          platforms: linux/amd64
+          push: true
+          tags: ${{ env.IMAGE_REPO }}/worker:${{ needs.check.outputs.sha }}
+          labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
+          cache-from: type=gha,scope=genesis
+          cache-to: type=gha,scope=genesis,mode=max
+      - name: Migration image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: build
+          platforms: linux/amd64
+          push: true
+          tags: ${{ env.IMAGE_REPO }}/migrate:${{ needs.check.outputs.sha }}
+          labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
+          cache-from: type=gha,scope=genesis
+          cache-to: type=gha,scope=genesis,mode=max
 
   deploy:
-    needs: typecheck
+    name: Deploy to production
+    needs: [check, images]
     runs-on: ubuntu-latest
-    environment: production
+    permissions:
+      contents: read
+      packages: read
+    environment:
+      name: production
+      url: https://genesisbackend.qmarkdesk.com
+    env:
+      TARGET: ${{ vars.VPS_USER || 'azureuser' }}@${{ vars.VPS_HOST || '157.20.173.174' }}
+      SHA: ${{ needs.check.outputs.sha }}
+      APP_DIR: /opt/genesis
     steps:
-      - name: Deploy over SSH
+      - name: Image path
+        run: echo "IMAGE_REPO=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
+      - name: SSH key
         env:
           SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
           KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
-          HOST: ${{ vars.VPS_HOST || '157.20.173.174' }}
-          USER_NAME: ${{ vars.VPS_USER || 'azureuser' }}
-          BRANCH: ${{ inputs.branch }}
         run: |
           install -m 700 -d ~/.ssh
           printf '%s\n' "$SSH_KEY" > ~/.ssh/id_ed25519
           chmod 600 ~/.ssh/id_ed25519
           printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
-          ssh "$USER_NAME@$HOST" "BRANCH='$BRANCH' bash /opt/genesis/deploy/deploy.sh"
+      - name: Let the server pull from GHCR (this run's token, removed afterwards)
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$TOKEN" | ssh "$TARGET" "docker login ghcr.io -u '${{ github.actor }}' --password-stdin"
+      - name: Deploy
+        # check out the commit first, so the deploy script that runs is the one from this release
+        run: |
+          ssh "$TARGET" "cd $APP_DIR && git fetch -q --prune origin && git checkout -q --detach $SHA \
+            && IMAGE_REPO='$IMAGE_REPO' IMAGE_TAG='$SHA' bash deploy/deploy.sh"
+      - name: Log the server out of GHCR
+        if: always()
+        run: ssh "$TARGET" "docker logout ghcr.io" || true
+      - name: Public health check
+        run: curl -fsS --retry 6 --retry-delay 5 --retry-all-errors https://genesisbackend.qmarkdesk.com/health
