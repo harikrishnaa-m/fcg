@@ -33,11 +33,8 @@ const authLimiter = rateLimit({
   legacyHeaders: false,
 });
 app.use("/api/auth", authLimiter, authRoutes);
-
-app.use("/api", catalogRoutes);
-app.use("/api", playbackRoutes);
 app.use("/api/admin", adminRoutes);
-app.use("/api", contentPublicRoutes); // before catalog: it owns the public /ui-text route
+app.use("/api", contentPublicRoutes); // owns the public /ui-text route
 app.use("/api", timelinePublicRoutes);
 app.use("/api", filmPublicRoutes);
 app.use("/api", catalogRoutes);

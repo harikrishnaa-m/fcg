@@ -181,12 +181,10 @@ router.delete(
       .eq("id", req.params.id);
     if (error) {
       if (error.code === "23503")
-        return res
-          .status(409)
-          .json({
-            message:
-              "Placements are anchored to this scene. Move or delete them first.",
-          });
+        return res.status(409).json({
+          message:
+            "Placements are anchored to this scene. Move or delete them first.",
+        });
       return res.status(400).json({ message: error.message });
     }
     res.status(204).send();
@@ -242,5 +240,16 @@ router.delete(
     res.status(204).send();
   }
 );
+
+router.get("/episodes/:id/film", async (req, res) => {
+  const { data, error } = await supabaseAdmin
+    .from("episodes")
+    .select("id,title,video_id")
+    .eq("id", req.params.id)
+    .maybeSingle();
+  if (error) throw error;
+  if (!data) return res.status(404).json({ message: "Episode not found" });
+  res.json({ episode_id: data.id, film_id: data.video_id, title: data.title });
+});
 
 export default router;
