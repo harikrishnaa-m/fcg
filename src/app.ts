@@ -15,6 +15,8 @@ import filmPublicRoutes from "./routes/film.public.routes";
 import timelinePublicRoutes from "./routes/timeline.public.routes";
 
 const app = express();
+// behind a proxy, req.ip (rate limits, audit log) must come from X-Forwarded-For
+app.set("trust proxy", env.TRUST_PROXY || false);
 
 app.use(helmet());
 app.use(

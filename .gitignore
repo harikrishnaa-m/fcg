@@ -66,3 +66,9 @@ Desktop.ini
 
 # Debug
 debug.log
+
+# Encoding worker scratch space
+runtime/
+
+# Database backups
+*.dump

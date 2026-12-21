@@ -2,3 +2,7 @@ node_modules
 dist
 .env
 .git
+*.dump
+init.mp4
+runtime
+postman
