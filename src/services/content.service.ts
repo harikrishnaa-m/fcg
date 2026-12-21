@@ -3,7 +3,8 @@ import type { Response } from "express";
 import { supabaseAdmin } from "../config/supabase";
 import type { Permission } from "./permissions";
 import { formatTimestamp } from "../utils/time";
-
+import { SCRIPTURE_SOURCE_TYPES } from "./bible.service";
+import { formatTimecode } from "../utils/time24";
 export const CONTENT_TYPES = [
   "card",
   "article",
@@ -11,6 +12,7 @@ export const CONTENT_TYPES = [
   "profile",
   "group",
   "ui_text",
+  "topic",
 ] as const;
 export type ContentType = (typeof CONTENT_TYPES)[number];
 export const LOCALES = ["en", "es", "hi"] as const;
@@ -54,6 +56,10 @@ const sources = z
       reference: z.string().min(1).max(200),
       why: z.string().max(1000).optional(),
       passage: z.string().max(3000).optional(),
+      bible_version: z.string().max(20).optional(),
+      passage_version: z.string().max(20).optional(),
+      passage_attribution: z.string().max(1000).nullable().optional(),
+      passage_error: z.string().max(500).optional(),
     })
   )
   .max(20);
@@ -124,8 +130,19 @@ export const TYPE_SPEC: Record<ContentType, Spec> = {
     schema: z.object({
       name: z.string().min(1).max(200),
       description: z.string().max(2000).nullable(),
+      prompts: z.array(z.string().min(1).max(500)).max(12), // Group Mode study prompts
     }),
-    empty: { description: null },
+    empty: { description: null, prompts: [] },
+    needsSource: false,
+    titleField: "name",
+  },
+  topic: {
+    schema: z.object({
+      name: z.string().min(1).max(200),
+      summary: z.string().max(500).nullable(),
+      body: z.string().max(50000),
+    }),
+    empty: { summary: null, body: "" },
     needsSource: false,
     titleField: "name",
   },
@@ -172,6 +189,17 @@ export function readinessProblems(type: ContentType, data: any): string[] {
   const problems: string[] = [];
   if (TYPE_SPEC[type].needsSource && !data?.sources?.length)
     problems.push(`Every ${type} needs at least one source`);
+  (data?.sources ?? []).forEach((s: any, i: number) => {
+    if (
+      SCRIPTURE_SOURCE_TYPES.includes(s?.type) &&
+      (!s.passage || s.passage_error)
+    )
+      problems.push(
+        `Source ${i + 1} (${s.reference}) has no licensed passage${
+          s.passage_error ? ": " + s.passage_error : ""
+        }`
+      );
+  });
   return problems;
 }
 
@@ -248,10 +276,20 @@ export function presentItem(item: any) {
     type: item.type,
     video_id: item.video_id,
     key: item.key,
-    anchor_seconds: item.anchor_seconds,
-    appears_at:
-      item.anchor_seconds == null ? null : formatTimestamp(item.anchor_seconds),
+    anchor_ms: item.anchor_ms ?? null,
+    appears_at: item.anchor_ms == null ? null : formatTimecode(item.anchor_ms),
     sort_order: item.sort_order,
+    scene_id: item.scene_id ?? null,
+    images: [
+      ...(card?.picture_url
+        ? [{ url: card.picture_url, label: card.picture_label ?? null }]
+        : []),
+      ...(Array.isArray(item.meta?.images)
+        ? item.meta.images
+            .filter((i: any) => typeof i?.url === "string")
+            .map((i: any) => ({ url: i.url, label: i.caption ?? null }))
+        : []),
+    ],
     meta: item.meta,
     ...(card
       ? {

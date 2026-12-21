@@ -26,6 +26,8 @@ const MATRIX = {
   "subtitle:translate": ["admin", "translator"],
   "audit:read": ["admin"],
   "analytics:read": ["admin", "analyst"],
+  "placement:suggest": ["tech"],
+  "scripture:manage": ["admin", "tech"],
 } as const satisfies Record<string, readonly Role[]>;
 
 export type Permission = keyof typeof MATRIX;

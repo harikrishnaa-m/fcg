@@ -7,7 +7,7 @@ import { uuidParam } from "../../middleware/validate";
 import { can, Permission } from "../../services/permissions";
 import { audit } from "../../services/audit";
 import { paging } from "../../utils/paging";
-import { parseTimestamp } from "../../utils/time";
+// import { parseTimestamp } from "../../utils/time";
 import {
   CONTENT_TYPES,
   LOCALES,
@@ -26,6 +26,10 @@ import {
   presentItem,
 } from "../../services/content.service";
 
+import { enrichScripture } from "../../services/bible.service";
+import { performTransition, TransitionAction } from "../../services/workflow";
+import { timeInput } from "../../utils/time24";
+
 const router = Router();
 router.param("id", uuidParam);
 router.param("locale", (_req, res, next, value) =>
@@ -43,12 +47,12 @@ router.param("n", (_req, res, next, value) =>
 
 /* ---------- schemas ---------- */
 const uuid = z.string().uuid();
-const timestamp = z
-  .union([
-    z.number().int().min(0),
-    z.string().regex(/^\d{1,2}(:\d{2}){1,2}$/, "use mm:ss or h:mm:ss"),
-  ])
-  .transform(parseTimestamp);
+// const timestamp = z
+//   .union([
+//     z.number().min(0),
+//     z.string().regex(/^\d{1,2}(:\d{2}){1,2}$/, "use mm:ss or h:mm:ss"),
+//   ])
+//   .transform(parseTimestamp);
 
 const placement = z.object({
   kind: z.enum(CARD_KINDS),
@@ -59,6 +63,10 @@ const placement = z.object({
     x: z.number().min(0).max(100),
     y: z.number().min(0).max(100),
   }),
+  // hotspot: z
+  //   .object({ x: z.number().min(0).max(100), y: z.number().min(0).max(100) })
+  //   .nullable(),
+  // visible_seconds: z.number().int().min(1).max(600).nullable(),
 });
 const links = z
   .array(z.object({ to_id: uuid, kind: z.enum(LINK_KINDS) }))
@@ -70,10 +78,12 @@ const itemFields = z.object({
     .regex(/^[a-z0-9][a-z0-9._-]*$/i)
     .max(120)
     .nullable(),
-  appears_at: timestamp.nullable(),
+
   sort_order: z.number().int().min(0).max(100000),
   meta: z.record(z.string(), z.unknown()),
   card: placement.partial(),
+  scene_id: uuid.nullable(),
+  appears_at: timeInput.nullable(),
   links,
 });
 const createSchema = itemFields.partial().extend({
@@ -129,6 +139,21 @@ const summarize = (t: any, v: any) => ({
   data: v?.data ?? null,
 });
 
+async function assertScene(
+  videoId: string | null | undefined,
+  sceneId: string
+) {
+  if (!videoId) throw new HttpError(400, "A scene needs a film");
+  const { data } = await supabaseAdmin
+    .from("scenes")
+    .select("id")
+    .eq("id", sceneId)
+    .eq("video_id", videoId)
+    .maybeSingle();
+  if (!data)
+    throw new HttpError(400, "That scene does not belong to this film");
+}
+
 function cardColumns(p: any) {
   const out: any = {};
   for (const k of ["kind", "picture_url", "picture_label", "picture_zoom"])
@@ -137,6 +162,11 @@ function cardColumns(p: any) {
     out.focus_x = p.focus.x;
     out.focus_y = p.focus.y;
   }
+  // if (p.hotspot !== undefined) {
+  //   out.hotspot_x = p.hotspot ? p.hotspot.x : null;
+  //   out.hotspot_y = p.hotspot ? p.hotspot.y : null;
+  // }
+  // if (p.visible_seconds !== undefined) out.visible_seconds = p.visible_seconds;
   return out;
 }
 
@@ -198,7 +228,7 @@ router.get("/content", async (req, res) => {
       }(id,locale,status,current_version_id,live_version_id)`,
       { count: "exact" }
     )
-    .order("anchor_seconds", { ascending: true, nullsFirst: false })
+    .order("anchor_ms", { ascending: true, nullsFirst: false })
     .order("sort_order")
     .order("created_at")
     .range(from, from + limit - 1);
@@ -241,27 +271,46 @@ router.post(
     if (!parsed.success) return res.status(400).json(parsed.error.flatten());
     const { type, appears_at, card, links: linkList, ...fields } = parsed.data;
 
+    // if (type === "card") {
+    //   if (!fields.video_id)
+    //     return res.status(400).json({ message: "A card needs video_id" });
+    //   if (appears_at == null)
+    //     return res
+    //       .status(400)
+    //       .json({ message: "A card needs appears_at (its place in the film)" });
+    //   if (!card?.kind)
+    //     return res.status(400).json({ message: "A card needs card.kind" });
+    // }
     if (type === "card") {
       if (!fields.video_id)
         return res.status(400).json({ message: "A card needs video_id" });
-      if (appears_at == null)
-        return res
-          .status(400)
-          .json({ message: "A card needs appears_at (its place in the film)" });
       if (!card?.kind)
         return res.status(400).json({ message: "A card needs card.kind" });
+      if (appears_at != null)
+        return res.status(400).json({
+          message:
+            "Cards are placed with POST /api/admin/videos/<filmId>/placements",
+        });
     }
     if (type === "ui_text" && !fields.key)
       return res
         .status(400)
         .json({ message: "UI text needs a key, e.g. nav.home" });
 
+    if (fields.scene_id) {
+      if (type !== "group")
+        return res
+          .status(400)
+          .json({ message: "Only group items can be attached to a scene" });
+      await assertScene(fields.video_id, fields.scene_id);
+    }
+
     const { data: item, error } = await supabaseAdmin
       .from("content_items")
       .insert({
         type,
         ...fields,
-        anchor_seconds: appears_at ?? null,
+        anchor_ms: appears_at ?? null,
         created_by: req.user!.id,
       })
       .select()
@@ -329,13 +378,27 @@ router.patch(
 
     const { appears_at, card, links: linkList, ...fields } = parsed.data;
     const cols: any = { ...fields };
-    if (appears_at !== undefined) cols.anchor_seconds = appears_at;
-    if (item.type === "card" && cols.anchor_seconds === null)
-      return res
-        .status(400)
-        .json({ message: "A card needs a position in the film" });
+    if (appears_at !== undefined) {
+      if (item.type === "card")
+        return res
+          .status(400)
+          .json({ message: "A card's position comes from its placements" });
+      cols.anchor_ms = appears_at;
+    }
+    // if (item.type === "card" && cols.anchor_seconds === null)
+    //   return res
+    //     .status(400)
+    //     .json({ message: "A card needs a position in the film" });
     if (item.type === "ui_text" && cols.key === null)
       return res.status(400).json({ message: "UI text needs a key" });
+
+    if (cols.scene_id) {
+      if (item.type !== "group")
+        return res
+          .status(400)
+          .json({ message: "Only group items can be attached to a scene" });
+      await assertScene(item.video_id, cols.scene_id);
+    }
 
     if (Object.keys(cols).length) {
       const { error } = await supabaseAdmin
@@ -446,19 +509,23 @@ router.put(
     );
     if (!built.ok) return res.status(400).json(built.error);
 
+    // scripture passages are filled from licensed Bible text, never typed by hand
+    const scripture = await enrichScripture(built.data, req.params.locale);
+    const finalData = scripture.data;
+
     // nothing changed, and not a machine draft that a person is confirming
     if (
       t &&
       current &&
       current.origin !== "machine" &&
-      sameData(current.data, built.data)
+      sameData(current.data, finalData)
     )
       return res.json({ unchanged: true, ...summarize(t, current) });
 
     const { data, error } = await supabaseAdmin.rpc("content_save_version", {
       p_item_id: item.id,
       p_locale: req.params.locale,
-      p_data: built.data,
+      p_data: finalData,
       p_origin: "human",
       p_note: body.data.note ?? null,
       p_actor_id: req.user!.id,
@@ -469,9 +536,10 @@ router.put(
     res.locals.audited = true;
 
     const row = one(data);
-    res
-      .status(201)
-      .json(summarize(row, await loadVersion(row.current_version_id)));
+    res.status(201).json({
+      ...summarize(row, await loadVersion(row.current_version_id)),
+      scripture: scripture.report,
+    });
   }
 );
 
@@ -580,8 +648,84 @@ router.post(
 
 /* ---------- workflow: Draft → Fact-check → Theological review → Waiting for approval → Live ---------- */
 
+// async function transition(
+//   action: "advance" | "request_change" | "unpublish",
+//   req: AuthRequest,
+//   res: Response
+// ) {
+//   const body = z
+//     .object({ note: z.string().max(1000).optional() })
+//     .safeParse(req.body ?? {});
+//   if (!body.success) return res.status(400).json(body.error.flatten());
+//   if (action === "request_change" && !body.data.note?.trim())
+//     return res
+//       .status(400)
+//       .json({ message: "A note explaining what must change is required" });
+
+//   const t = await loadTranslation(req.params.id, req.params.locale);
+//   if (!t) return res.status(404).json({ message: "Translation not found" });
+
+//   let need: Permission | null;
+//   if (action === "unpublish") need = "content:approve";
+//   else if (action === "advance") need = permissionToAdvance(t.status, t.locale);
+//   else
+//     need =
+//       t.status === "draft" ? null : permissionToAdvance(t.status, t.locale);
+//   if (!need)
+//     return res
+//       .status(409)
+//       .json({
+//         message:
+//           action === "advance"
+//             ? "Already live"
+//             : "There is nothing to send back from this stage",
+//       });
+//   if (!can(req.user!.roles, need))
+//     return res
+//       .status(403)
+//       .json({
+//         message: `Your role cannot do this at the "${t.status}" stage`,
+//         required: need,
+//       });
+
+//   if (action === "advance" && t.status === "draft") {
+//     const [{ data: item }, ver] = await Promise.all([
+//       supabaseAdmin
+//         .from("content_items")
+//         .select("type")
+//         .eq("id", t.item_id)
+//         .single(),
+//       loadVersion(t.current_version_id),
+//     ]);
+//     const problems = readinessProblems(item!.type as ContentType, ver?.data);
+//     if (problems.length)
+//       return res
+//         .status(400)
+//         .json({ message: "Not ready for review", problems });
+//   }
+
+//   const { data, error } = await supabaseAdmin.rpc("content_transition", {
+//     p_translation_id: t.id,
+//     p_action: action,
+//     p_expected: t.status,
+//     p_note: body.data.note ?? null,
+//     p_actor_id: req.user!.id,
+//     p_actor_email: req.user!.email ?? null,
+//     p_actor_roles: req.user!.roles,
+//   });
+//   if (error) return sendRpcError(res, error);
+//   res.locals.audited = true;
+
+//   const row = one(data);
+//   res.json({
+//     status: row.status,
+//     state: translationState(row),
+//     has_live: !!row.live_version_id,
+//   });
+// }
+
 async function transition(
-  action: "advance" | "request_change" | "unpublish",
+  action: TransitionAction,
   req: AuthRequest,
   res: Response
 ) {
@@ -589,71 +733,17 @@ async function transition(
     .object({ note: z.string().max(1000).optional() })
     .safeParse(req.body ?? {});
   if (!body.success) return res.status(400).json(body.error.flatten());
-  if (action === "request_change" && !body.data.note?.trim())
-    return res
-      .status(400)
-      .json({ message: "A note explaining what must change is required" });
 
-  const t = await loadTranslation(req.params.id, req.params.locale);
-  if (!t) return res.status(404).json({ message: "Translation not found" });
-
-  let need: Permission | null;
-  if (action === "unpublish") need = "content:approve";
-  else if (action === "advance") need = permissionToAdvance(t.status, t.locale);
-  else
-    need =
-      t.status === "draft" ? null : permissionToAdvance(t.status, t.locale);
-  if (!need)
-    return res
-      .status(409)
-      .json({
-        message:
-          action === "advance"
-            ? "Already live"
-            : "There is nothing to send back from this stage",
-      });
-  if (!can(req.user!.roles, need))
-    return res
-      .status(403)
-      .json({
-        message: `Your role cannot do this at the "${t.status}" stage`,
-        required: need,
-      });
-
-  if (action === "advance" && t.status === "draft") {
-    const [{ data: item }, ver] = await Promise.all([
-      supabaseAdmin
-        .from("content_items")
-        .select("type")
-        .eq("id", t.item_id)
-        .single(),
-      loadVersion(t.current_version_id),
-    ]);
-    const problems = readinessProblems(item!.type as ContentType, ver?.data);
-    if (problems.length)
-      return res
-        .status(400)
-        .json({ message: "Not ready for review", problems });
-  }
-
-  const { data, error } = await supabaseAdmin.rpc("content_transition", {
-    p_translation_id: t.id,
-    p_action: action,
-    p_expected: t.status,
-    p_note: body.data.note ?? null,
-    p_actor_id: req.user!.id,
-    p_actor_email: req.user!.email ?? null,
-    p_actor_roles: req.user!.roles,
+  const out = await performTransition(action, {
+    itemId: req.params.id,
+    locale: req.params.locale,
+    user: req.user!,
+    note: body.data.note,
   });
-  if (error) return sendRpcError(res, error);
+  if (!out.ok) return res.status(out.status).json(out.body);
+
   res.locals.audited = true;
-
-  const row = one(data);
-  res.json({
-    status: row.status,
-    state: translationState(row),
-    has_live: !!row.live_version_id,
-  });
+  res.json(out.result);
 }
 
 router.post(
