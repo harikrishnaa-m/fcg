@@ -45,6 +45,8 @@ export function getObjectCommand(key: string): GetObjectCommand {
   });
 }
 
+/* release files (playlists, segments, subtitles, JSON): public, because the CDN
+   only serves public objects. Uploaded source masters stay private. */
 export function putObjectCommand(
   key: string,
   body: Uint8Array | Readable,
@@ -55,6 +57,7 @@ export function putObjectCommand(
     Key: key,
     Body: body,
     ContentType: contentType,
+    ACL: "public-read",
     CacheControl: "public, max-age=31536000, immutable",
   });
 }
