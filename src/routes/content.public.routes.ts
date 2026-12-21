@@ -1,7 +1,6 @@
 import { Router } from "express";
 import { z } from "zod";
 import { supabaseAdmin } from "../config/supabase";
-import { requireAuth } from "../middleware/auth";
 import { uuidParam } from "../middleware/validate";
 import {
   CONTENT_TYPES,
@@ -110,7 +109,7 @@ async function publishedVideo(id: string) {
   return data;
 }
 
-router.get("/videos/:id/content", requireAuth, async (req, res) => {
+router.get("/videos/:id/content", async (req, res) => {
   const type = z.enum(CONTENT_TYPES).optional().safeParse(req.query.type);
   if (!type.success)
     return res
@@ -123,7 +122,7 @@ router.get("/videos/:id/content", requireAuth, async (req, res) => {
   );
 });
 
-router.get("/videos/:id/cards", requireAuth, async (req, res) => {
+router.get("/videos/:id/cards", async (req, res) => {
   if (!(await publishedVideo(req.params.id)))
     return res.status(404).json({ message: "Video not found" });
   res.json(
@@ -132,7 +131,7 @@ router.get("/videos/:id/cards", requireAuth, async (req, res) => {
 });
 
 // the subtitle menu for the player
-router.get("/videos/:id/subtitles", requireAuth, async (req, res) => {
+router.get("/videos/:id/subtitles", async (req, res) => {
   if (!(await publishedVideo(req.params.id)))
     return res.status(404).json({ message: "Video not found" });
 
@@ -157,7 +156,6 @@ router.get("/videos/:id/subtitles", requireAuth, async (req, res) => {
 // the published WebVTT file for one language
 router.get(
   "/videos/:id/subtitles/:locale/vtt",
-  requireAuth,
   async (req, res) => {
     if (!(LOCALES as readonly string[]).includes(req.params.locale))
       return res
