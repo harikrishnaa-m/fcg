@@ -6,3 +6,10 @@ services:
     env_file:
       - .env
     restart: unless-stopped
+  worker:
+    build:
+      context: .
+      target: worker
+    env_file:
+      - .env
+    restart: unless-stopped

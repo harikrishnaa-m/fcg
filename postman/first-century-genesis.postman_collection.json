@@ -1,0 +1,884 @@
+{
+  "info": {
+    "_postman_id": "b64c0c6a-4f79-4d7e-a4ee-fcg-release-workflow",
+    "name": "First Century Genesis - Admin and Viewer Workflow",
+    "description": "End-to-end collection for authentication, public viewer playback, multilingual audio/subtitles, interactive content, and DigitalOcean Spaces release publishing. Import the companion environment before running this collection.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "pm.request.headers.upsert({ key: 'Accept', value: 'application/json' });",
+          "if (pm.request.method !== 'GET' && pm.request.url.toString().indexOf('/subtitles/') === -1) {",
+          "  pm.request.headers.upsert({ key: 'Content-Type', value: 'application/json' });",
+          "}"
+        ]
+      }
+    }
+  ],
+  "variable": [
+    { "key": "baseurl", "value": "http://localhost:5000" },
+    { "key": "access_token", "value": "" },
+    { "key": "refresh_token", "value": "" },
+    { "key": "film_id", "value": "" },
+    { "key": "season_id", "value": "" },
+    { "key": "video_id", "value": "" },
+    { "key": "episode_id", "value": "" },
+    { "key": "scene_id", "value": "" },
+    { "key": "card_id", "value": "" },
+    { "key": "placement_id", "value": "" },
+    { "key": "release_id", "value": "" },
+    { "key": "source_video_id", "value": "" },
+    { "key": "source_audio_id", "value": "" },
+    { "key": "encoding_job_id", "value": "" },
+    { "key": "content_id", "value": "" },
+    { "key": "subtitle_locale", "value": "en" },
+    { "key": "locale", "value": "en" },
+    { "key": "audio_locale", "value": "hi" },
+    { "key": "admin_email", "value": "admin@example.com" },
+    { "key": "admin_password", "value": "change-me" },
+    { "key": "video_filename", "value": "film-master.mp4" },
+    { "key": "video_content_type", "value": "video/mp4" },
+    { "key": "audio_filename", "value": "film-hindi.m4a" },
+    { "key": "audio_content_type", "value": "audio/mp4" }
+  ],
+  "item": [
+    {
+      "name": "Admin",
+      "description": "Protected administration workflow. Login first, then request upload URLs, upload source media, encode, inspect, and publish.",
+      "item": [
+        {
+          "name": "Authentication",
+          "item": [
+            {
+              "name": "Admin login",
+              "request": {
+                "method": "POST",
+                "header": [],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"email\": \"{{admin_email}}\",\n  \"password\": \"{{admin_password}}\"\n}",
+                  "options": { "raw": { "language": "json" } }
+                },
+                "url": "{{baseurl}}/api/auth/login"
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Login succeeded', function () { pm.expect(pm.response.code).to.be.oneOf([200, 201]); });",
+                      "const body = pm.response.json();",
+                      "if (body.access_token) pm.environment.set('access_token', body.access_token);",
+                      "if (body.refresh_token) pm.environment.set('refresh_token', body.refresh_token);"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Refresh token",
+              "request": {
+                "method": "POST",
+                "header": [],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"refresh_token\": \"{{refresh_token}}\"\n}",
+                  "options": { "raw": { "language": "json" } }
+                },
+                "url": "{{baseurl}}/api/auth/refresh"
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const body = pm.response.json();",
+                      "if (body.access_token) pm.environment.set('access_token', body.access_token);",
+                      "if (body.refresh_token) pm.environment.set('refresh_token', body.refresh_token);"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Current admin user",
+              "request": {
+                "method": "GET",
+                "header": [
+                  { "key": "Authorization", "value": "Bearer {{access_token}}" }
+                ],
+                "url": "{{baseurl}}/api/auth/me"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Create film and content",
+          "description": "Create the film record first, then add localized metadata, scenes, cards, and study content before publishing.",
+          "item": [
+            {
+              "name": "Create film",
+              "request": {
+                "method": "POST",
+                "header": [
+                  { "key": "Authorization", "value": "Bearer {{access_token}}" }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"title\": \"The First Century\",\n  \"slug\": \"the-first-century\",\n  \"description\": \"A historical documentary.\",\n  \"thumbnail_url\": \"https://cdn.example.com/thumbnails/the-first-century.jpg\",\n  \"duration_seconds\": 7200,\n  \"release_year\": 2026,\n  \"maturity_rating\": \"U\",\n  \"status\": \"draft\",\n  \"category_ids\": []\n}",
+                  "options": { "raw": { "language": "json" } }
+                },
+                "url": "{{baseurl}}/api/admin/videos"
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const body = pm.response.json();",
+                      "if (body.id) { pm.environment.set('film_id', body.id); pm.environment.set('video_id', body.id); }"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Create film season (optional)",
+              "request": {
+                "method": "POST",
+                "header": [
+                  { "key": "Authorization", "value": "Bearer {{access_token}}" }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"slug\": \"season-1\",\n  \"number\": 1,\n  \"title\": \"Season 1\",\n  \"status\": \"draft\",\n  \"sort_order\": 1\n}",
+                  "options": { "raw": { "language": "json" } }
+                },
+                "url": "{{baseurl}}/api/admin/film-seasons"
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const body = pm.response.json();",
+                      "if (body.id) pm.environment.set('season_id', body.id);"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Attach film to season (optional)",
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  { "key": "Authorization", "value": "Bearer {{access_token}}" }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"film_season_id\": \"{{season_id}}\",\n  \"season_order\": 1,\n  \"featured\": false,\n  \"listed\": false,\n  \"release_status\": \"in_the_making\",\n  \"release_date\": null,\n  \"runtime_ms\": 7200000\n}",
+                  "options": { "raw": { "language": "json" } }
+                },
+                "url": "{{baseurl}}/api/admin/films/{{film_id}}"
+              }
+            },
+            {
+              "name": "Save English film metadata",
+              "request": {
+                "method": "PUT",
+                "header": [
+                  { "key": "Authorization", "value": "Bearer {{access_token}}" }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"title\": \"The First Century\",\n  \"tagline\": \"A journey through history\",\n  \"synopsis\": \"A historical documentary.\",\n  \"timeline_label\": \"Film timeline\"\n}",
+                  "options": { "raw": { "language": "json" } }
+                },
+                "url": "{{baseurl}}/api/admin/films/{{film_id}}/translations/en"
+              }
+            },
+            {
+              "name": "Save Hindi film metadata (optional)",
+              "request": {
+                "method": "PUT",
+                "header": [
+                  { "key": "Authorization", "value": "Bearer {{access_token}}" }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"title\": \"द फर्स्ट सेंचुरी\",\n  \"tagline\": \"इतिहास की यात्रा\",\n  \"synopsis\": \"एक ऐतिहासिक वृत्तचित्र।\",\n  \"timeline_label\": \"फिल्म टाइमलाइन\"\n}",
+                  "options": { "raw": { "language": "json" } }
+                },
+                "url": "{{baseurl}}/api/admin/films/{{film_id}}/translations/hi"
+              }
+            },
+            {
+              "name": "Create scene",
+              "request": {
+                "method": "POST",
+                "header": [
+                  { "key": "Authorization", "value": "Bearer {{access_token}}" }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"start\": 0,\n  \"end\": 120000,\n  \"title\": \"Opening\"\n}",
+                  "options": { "raw": { "language": "json" } }
+                },
+                "url": "{{baseurl}}/api/admin/videos/{{film_id}}/scenes"
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const body = pm.response.json();",
+                      "if (body.id) pm.environment.set('scene_id', body.id);"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Create card",
+              "request": {
+                "method": "POST",
+                "header": [
+                  { "key": "Authorization", "value": "Bearer {{access_token}}" }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"type\": \"card\",\n  \"video_id\": \"{{film_id}}\",\n  \"key\": \"opening-context\",\n  \"sort_order\": 1,\n  \"meta\": {},\n  \"scene_id\": null,\n  \"appears_at\": null,\n  \"links\": [],\n  \"card\": {\n    \"kind\": \"event\",\n    \"picture_url\": null,\n    \"picture_label\": null,\n    \"picture_zoom\": \"contain\",\n    \"focus\": { \"x\": 50, \"y\": 50 }\n  }\n}",
+                  "options": { "raw": { "language": "json" } }
+                },
+                "url": "{{baseurl}}/api/admin/content"
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const body = pm.response.json();",
+                      "if (body.id) { pm.environment.set('content_id', body.id); pm.environment.set('card_id', body.id); }"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Save card English content",
+              "request": {
+                "method": "PUT",
+                "header": [
+                  { "key": "Authorization", "value": "Bearer {{access_token}}" }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"data\": {\n    \"title\": \"Opening context\",\n    \"subtitle\": \"Background information\",\n    \"overview\": [\"This card provides context for the opening scene.\"],\n    \"on_screen\": \"Opening context\",\n    \"facts\": [],\n    \"questions\": [\"What stood out to you in this scene?\"],\n    \"sources\": [\n      {\n        \"type\": \"reference\",\n        \"reference\": \"Internal editorial reference\",\n        \"why\": \"Supports the context shown on this card\"\n      }\n    ]\n  },\n  \"note\": \"Initial English card wording\"\n}",
+                  "options": { "raw": { "language": "json" } }
+                },
+                "url": "{{baseurl}}/api/admin/content/{{content_id}}/translations/en"
+              }
+            },
+            {
+              "name": "Save card Hindi content (optional)",
+              "request": {
+                "method": "PUT",
+                "header": [
+                  { "key": "Authorization", "value": "Bearer {{access_token}}" }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"data\": {\n    \"title\": \"प्रारंभिक संदर्भ\",\n    \"subtitle\": \"पृष्ठभूमि की जानकारी\",\n    \"overview\": [\"यह कार्ड शुरुआती दृश्य का संदर्भ देता है।\"],\n    \"on_screen\": \"प्रारंभिक संदर्भ\",\n    \"facts\": [],\n    \"questions\": [\"इस दृश्य में आपको क्या खास लगा?\"],\n    \"sources\": []\n  },\n  \"note\": \"Hindi translation\"\n}",
+                  "options": { "raw": { "language": "json" } }
+                },
+                "url": "{{baseurl}}/api/admin/content/{{content_id}}/translations/hi"
+              }
+            },
+            {
+              "name": "Place card on scene",
+              "request": {
+                "method": "POST",
+                "header": [
+                  { "key": "Authorization", "value": "Bearer {{access_token}}" }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"card_id\": \"{{card_id}}\",\n  \"layer\": \"in_scene\",\n  \"anchor\": {\n    \"type\": \"scene\",\n    \"scene_id\": \"{{scene_id}}\"\n  },\n  \"hotspot\": null,\n  \"snap\": true\n}",
+                  "options": { "raw": { "language": "json" } }
+                },
+                "url": "{{baseurl}}/api/admin/videos/{{film_id}}/placements"
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const body = pm.response.json();",
+                      "if (body.id) pm.environment.set('placement_id', body.id);"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Advance English card workflow",
+              "request": {
+                "method": "POST",
+                "header": [
+                  { "key": "Authorization", "value": "Bearer {{access_token}}" }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"note\": \"Ready for the next review stage\"\n}",
+                  "options": { "raw": { "language": "json" } }
+                },
+                "url": "{{baseurl}}/api/admin/content/{{content_id}}/translations/en/advance"
+              },
+              "description": "Run according to the configured review roles. Repeat for fact-check, theology review, approval, and live."
+            },
+            {
+              "name": "Advance card to theology review",
+              "request": {
+                "method": "POST",
+                "header": [
+                  { "key": "Authorization", "value": "Bearer {{access_token}}" }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"note\": \"Fact check complete\"\n}",
+                  "options": { "raw": { "language": "json" } }
+                },
+                "url": "{{baseurl}}/api/admin/content/{{content_id}}/translations/en/advance"
+              }
+            },
+            {
+              "name": "Advance card to approval",
+              "request": {
+                "method": "POST",
+                "header": [
+                  { "key": "Authorization", "value": "Bearer {{access_token}}" }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"note\": \"Theology review complete\"\n}",
+                  "options": { "raw": { "language": "json" } }
+                },
+                "url": "{{baseurl}}/api/admin/content/{{content_id}}/translations/en/advance"
+              }
+            },
+            {
+              "name": "Advance card to live",
+              "request": {
+                "method": "POST",
+                "header": [
+                  { "key": "Authorization", "value": "Bearer {{access_token}}" }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"note\": \"Final approval complete\"\n}",
+                  "options": { "raw": { "language": "json" } }
+                },
+                "url": "{{baseurl}}/api/admin/content/{{content_id}}/translations/en/advance"
+              }
+            },
+            {
+              "name": "List film scenes",
+              "request": {
+                "method": "GET",
+                "header": [
+                  { "key": "Authorization", "value": "Bearer {{access_token}}" }
+                ],
+                "url": "{{baseurl}}/api/admin/videos/{{film_id}}/scenes"
+              }
+            },
+            {
+              "name": "Validate timeline",
+              "request": {
+                "method": "POST",
+                "header": [
+                  { "key": "Authorization", "value": "Bearer {{access_token}}" }
+                ],
+                "url": "{{baseurl}}/api/admin/videos/{{film_id}}/timeline/validate"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Source media upload URLs",
+          "item": [
+            {
+              "name": "Request video upload URL",
+              "request": {
+                "method": "POST",
+                "header": [
+                  { "key": "Authorization", "value": "Bearer {{access_token}}" }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"filename\": \"{{video_filename}}\",\n  \"content_type\": \"{{video_content_type}}\"\n}",
+                  "options": { "raw": { "language": "json" } }
+                },
+                "url": "{{baseurl}}/api/admin/releases/films/{{film_id}}/sources/video"
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const body = pm.response.json();",
+                      "if (body.media_asset_id) pm.environment.set('source_video_id', body.media_asset_id);",
+                      "if (body.upload_url) pm.environment.set('video_upload_url', body.upload_url);"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Upload video bytes to Spaces",
+              "request": {
+                "method": "PUT",
+                "header": [
+                  { "key": "Content-Type", "value": "{{video_content_type}}" }
+                ],
+                "body": {
+                  "mode": "file",
+                  "file": { "src": "" }
+                },
+                "url": "{{video_upload_url}}",
+                "description": "Select the local source video in Body > binary. This request goes directly to DigitalOcean Spaces."
+              }
+            },
+            {
+              "name": "Request audio upload URL",
+              "request": {
+                "method": "POST",
+                "header": [
+                  { "key": "Authorization", "value": "Bearer {{access_token}}" }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"filename\": \"{{audio_filename}}\",\n  \"content_type\": \"{{audio_content_type}}\",\n  \"language\": \"{{audio_locale}}\",\n  \"label\": \"Hindi\",\n  \"is_default\": false\n}",
+                  "options": { "raw": { "language": "json" } }
+                },
+                "url": "{{baseurl}}/api/admin/releases/films/{{film_id}}/sources/audio"
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const body = pm.response.json();",
+                      "if (body.track && body.track.media_asset_id) pm.environment.set('source_audio_id', body.track.media_asset_id);",
+                      "if (body.upload_url) pm.environment.set('audio_upload_url', body.upload_url);"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Upload audio bytes to Spaces",
+              "request": {
+                "method": "PUT",
+                "header": [
+                  { "key": "Content-Type", "value": "{{audio_content_type}}" }
+                ],
+                "body": {
+                  "mode": "file",
+                  "file": { "src": "" }
+                },
+                "url": "{{audio_upload_url}}",
+                "description": "Select the local audio file in Body > binary. Repeat Request audio upload URL and this request for every language."
+              }
+            }
+          ]
+        },
+        {
+          "name": "Subtitles",
+          "description": "Import the English source track, add translated lines, confirm them, and publish each language.",
+          "item": [
+            {
+              "name": "Import English SRT/VTT",
+              "request": {
+                "method": "POST",
+                "header": [
+                  { "key": "Authorization", "value": "Bearer {{access_token}}" }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"content\": \"WEBVTT\\n\\n00:00:00.000 --> 00:00:04.000\\nWelcome to the film.\\n\\n00:00:04.000 --> 00:00:08.000\\nThis is the opening scene.\\n\",\n  \"reason\": \"Initial English subtitle import\"\n}",
+                  "options": { "raw": { "language": "json" } }
+                },
+                "url": "{{baseurl}}/api/admin/videos/{{film_id}}/subtitles/en/import"
+              }
+            },
+            {
+              "name": "List subtitle tracks",
+              "request": {
+                "method": "GET",
+                "header": [
+                  { "key": "Authorization", "value": "Bearer {{access_token}}" }
+                ],
+                "url": "{{baseurl}}/api/admin/videos/{{film_id}}/subtitles"
+              }
+            },
+            {
+              "name": "List subtitle lines",
+              "request": {
+                "method": "GET",
+                "header": [
+                  { "key": "Authorization", "value": "Bearer {{access_token}}" }
+                ],
+                "url": "{{baseurl}}/api/admin/videos/{{film_id}}/subtitles/{{audio_locale}}/lines?page=1&limit=200&filter="
+              }
+            },
+            {
+              "name": "Save translated subtitle lines",
+              "request": {
+                "method": "PUT",
+                "header": [
+                  { "key": "Authorization", "value": "Bearer {{access_token}}" }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"lines\": [\n    { \"line_no\": 1, \"text\": \"फिल्म में आपका स्वागत है।\" },\n    { \"line_no\": 2, \"text\": \"यह शुरुआती दृश्य है।\" }\n  ]\n}",
+                  "options": { "raw": { "language": "json" } }
+                },
+                "url": "{{baseurl}}/api/admin/videos/{{film_id}}/subtitles/{{audio_locale}}/lines"
+              }
+            },
+            {
+              "name": "Confirm translated subtitle lines",
+              "request": {
+                "method": "POST",
+                "header": [
+                  { "key": "Authorization", "value": "Bearer {{access_token}}" }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"line_nos\": [1, 2],\n  \"all\": false\n}",
+                  "options": { "raw": { "language": "json" } }
+                },
+                "url": "{{baseurl}}/api/admin/videos/{{film_id}}/subtitles/{{audio_locale}}/confirm"
+              }
+            },
+            {
+              "name": "Publish English subtitles",
+              "request": {
+                "method": "POST",
+                "header": [
+                  { "key": "Authorization", "value": "Bearer {{access_token}}" }
+                ],
+                "url": "{{baseurl}}/api/admin/videos/{{film_id}}/subtitles/en/publish"
+              }
+            },
+            {
+              "name": "Publish translated subtitles",
+              "request": {
+                "method": "POST",
+                "header": [
+                  { "key": "Authorization", "value": "Bearer {{access_token}}" }
+                ],
+                "url": "{{baseurl}}/api/admin/videos/{{film_id}}/subtitles/{{audio_locale}}/publish"
+              }
+            },
+            {
+              "name": "Preview working subtitles",
+              "request": {
+                "method": "GET",
+                "header": [
+                  { "key": "Authorization", "value": "Bearer {{access_token}}" }
+                ],
+                "url": "{{baseurl}}/api/admin/videos/{{film_id}}/subtitles/{{audio_locale}}/vtt?source=working"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Encode and publish",
+          "item": [
+            {
+              "name": "Create encoding job",
+              "request": {
+                "method": "POST",
+                "header": [
+                  { "key": "Authorization", "value": "Bearer {{access_token}}" }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"source_video_id\": \"{{source_video_id}}\"\n}",
+                  "options": { "raw": { "language": "json" } }
+                },
+                "url": "{{baseurl}}/api/admin/releases/films/{{film_id}}/encode"
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const body = pm.response.json();",
+                      "if (body.id) pm.environment.set('encoding_job_id', body.id);"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Encoding jobs and releases",
+              "request": {
+                "method": "GET",
+                "header": [
+                  { "key": "Authorization", "value": "Bearer {{access_token}}" }
+                ],
+                "url": "{{baseurl}}/api/admin/releases/films/{{film_id}}/encode"
+              }
+            },
+            {
+              "name": "List film releases",
+              "request": {
+                "method": "GET",
+                "header": [
+                  { "key": "Authorization", "value": "Bearer {{access_token}}" }
+                ],
+                "url": "{{baseurl}}/api/admin/releases/films/{{film_id}}/releases"
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const body = pm.response.json();",
+                      "if (Array.isArray(body) && body.length && body[0].id) pm.environment.set('release_id', body[0].id);"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Publish video record",
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  { "key": "Authorization", "value": "Bearer {{access_token}}" }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"media_asset_id\": \"{{source_video_id}}\",\n  \"status\": \"published\"\n}",
+                  "options": { "raw": { "language": "json" } }
+                },
+                "url": "{{baseurl}}/api/admin/videos/{{film_id}}"
+              }
+            },
+            {
+              "name": "Mark film released and listed",
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  { "key": "Authorization", "value": "Bearer {{access_token}}" }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"listed\": true,\n  \"featured\": false,\n  \"release_status\": \"released\",\n  \"release_date\": \"2026-12-21\",\n  \"runtime_ms\": 7200000\n}",
+                  "options": { "raw": { "language": "json" } }
+                },
+                "url": "{{baseurl}}/api/admin/films/{{film_id}}"
+              }
+            },
+            {
+              "name": "Publish selected release",
+              "request": {
+                "method": "POST",
+                "header": [
+                  { "key": "Authorization", "value": "Bearer {{access_token}}" }
+                ],
+                "url": "{{baseurl}}/api/admin/releases/films/{{film_id}}/releases/{{release_id}}/publish"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Viewer",
+      "description": "Public, unauthenticated viewer requests. No Authorization header is used.",
+      "item": [
+        {
+          "name": "Browse",
+          "item": [
+            {
+              "name": "Health",
+              "request": { "method": "GET", "url": "{{baseurl}}/health" }
+            },
+            {
+              "name": "Home",
+              "request": { "method": "GET", "url": "{{baseurl}}/api/home?locale={{locale}}" }
+            },
+            {
+              "name": "Interface languages",
+              "request": { "method": "GET", "url": "{{baseurl}}/api/languages" }
+            },
+            {
+              "name": "UI text",
+              "request": { "method": "GET", "url": "{{baseurl}}/api/ui-text?locale={{locale}}" }
+            },
+            {
+              "name": "Categories",
+              "request": { "method": "GET", "url": "{{baseurl}}/api/categories" }
+            },
+            {
+              "name": "Videos",
+              "request": { "method": "GET", "url": "{{baseurl}}/api/videos?page=1&limit=20&category_id=&search=" }
+            },
+            {
+              "name": "Video details",
+              "request": { "method": "GET", "url": "{{baseurl}}/api/videos/{{video_id}}" }
+            },
+            {
+              "name": "Series",
+              "request": { "method": "GET", "url": "{{baseurl}}/api/series" }
+            },
+            {
+              "name": "Series details",
+              "request": { "method": "GET", "url": "{{baseurl}}/api/series/{{film_id}}" }
+            },
+            {
+              "name": "Film details",
+              "request": { "method": "GET", "url": "{{baseurl}}/api/films/{{film_id}}?locale={{locale}}" }
+            },
+            {
+              "name": "Film languages",
+              "request": { "method": "GET", "url": "{{baseurl}}/api/films/{{film_id}}/languages" }
+            },
+            {
+              "name": "Film study content",
+              "request": { "method": "GET", "url": "{{baseurl}}/api/films/{{film_id}}/study?locale={{locale}}" }
+            },
+            {
+              "name": "Film seasons",
+              "request": { "method": "GET", "url": "{{baseurl}}/api/film-seasons/{{film_id}}" }
+            },
+            {
+              "name": "Topics",
+              "request": { "method": "GET", "url": "{{baseurl}}/api/topics?locale={{locale}}" }
+            },
+            {
+              "name": "Topic details",
+              "request": { "method": "GET", "url": "{{baseurl}}/api/topics/{{film_id}}?locale={{locale}}" }
+            }
+          ]
+        },
+        {
+          "name": "Playback and media",
+          "item": [
+            {
+              "name": "Film playback master playlist",
+              "request": { "method": "GET", "url": "{{baseurl}}/api/videos/{{video_id}}/play" }
+            },
+            {
+              "name": "Episode playback master playlist",
+              "request": { "method": "GET", "url": "{{baseurl}}/api/episodes/{{episode_id}}/play" }
+            },
+            {
+              "name": "Timeline",
+              "request": { "method": "GET", "url": "{{baseurl}}/api/films/{{film_id}}/timeline?locale={{locale}}" }
+            },
+            {
+              "name": "Scene cards",
+              "request": { "method": "GET", "url": "{{baseurl}}/api/films/{{film_id}}/scenes/{{scene_id}}/cards?locale={{locale}}" }
+            },
+            {
+              "name": "Card references",
+              "request": { "method": "GET", "url": "{{baseurl}}/api/films/{{film_id}}/cards/{{card_id}}/references?locale={{locale}}" }
+            },
+            {
+              "name": "Content",
+              "request": { "method": "GET", "url": "{{baseurl}}/api/videos/{{video_id}}/content?locale={{locale}}&type=card" }
+            },
+            {
+              "name": "Cards",
+              "request": { "method": "GET", "url": "{{baseurl}}/api/videos/{{video_id}}/cards?locale={{locale}}" }
+            },
+            {
+              "name": "Subtitle languages",
+              "request": { "method": "GET", "url": "{{baseurl}}/api/videos/{{video_id}}/subtitles" }
+            },
+            {
+              "name": "Subtitles VTT",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": "{{baseurl}}/api/videos/{{video_id}}/subtitles/{{locale}}/vtt"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Signed-in progress (optional)",
+          "description": "These requests are optional and require access_token. Playback itself does not require this token.",
+          "item": [
+            {
+              "name": "Continue watching",
+              "request": {
+                "method": "GET",
+                "header": [
+                  { "key": "Authorization", "value": "Bearer {{access_token}}" }
+                ],
+                "url": "{{baseurl}}/api/continue-watching?locale={{locale}}"
+              }
+            },
+            {
+              "name": "Get progress",
+              "request": {
+                "method": "GET",
+                "header": [
+                  { "key": "Authorization", "value": "Bearer {{access_token}}" }
+                ],
+                "url": "{{baseurl}}/api/films/{{film_id}}/progress"
+              }
+            },
+            {
+              "name": "Save progress",
+              "request": {
+                "method": "PUT",
+                "header": [
+                  { "key": "Authorization", "value": "Bearer {{access_token}}" }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"position_ms\": 1850000,\n  \"duration_ms\": 7200000,\n  \"completed\": false\n}",
+                  "options": { "raw": { "language": "json" } }
+                },
+                "url": "{{baseurl}}/api/films/{{film_id}}/progress"
+              }
+            },
+            {
+              "name": "Delete progress",
+              "request": {
+                "method": "DELETE",
+                "header": [
+                  { "key": "Authorization", "value": "Bearer {{access_token}}" }
+                ],
+                "url": "{{baseurl}}/api/films/{{film_id}}/progress"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

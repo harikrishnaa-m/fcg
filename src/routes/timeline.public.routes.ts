@@ -1,6 +1,5 @@
 import { Router } from "express";
 import { z } from "zod";
-import { requireAuth } from "../middleware/auth";
 import { LOCALES } from "../services/content.service";
 import { SLUG_RE, UUID_RE, findFilm } from "../services/film.service";
 import { buildTimeline } from "../services/timeline.service";
@@ -24,7 +23,7 @@ router.param("sceneId", uuidParam);
 router.param("cardId", uuidParam);
 
 // the paused panel, hotspots and scene list for one film and language
-router.get("/films/:id/timeline", requireAuth, async (req, res) => {
+router.get("/films/:id/timeline", async (req, res) => {
   const q = z
     .object({ locale: z.enum(LOCALES).default("en") })
     .safeParse(req.query);
@@ -57,7 +56,6 @@ async function releasedFilm(req: Request, res: Response) {
 
 router.get(
   "/films/:id/scenes/:sceneId/cards",
-  requireAuth,
   async (req, res) => {
     const ctx = await releasedFilm(req, res);
     if (!ctx) return;
@@ -81,7 +79,6 @@ router.get(
 
 router.get(
   "/films/:id/cards/:cardId/references",
-  requireAuth,
   async (req, res) => {
     const ctx = await releasedFilm(req, res);
     if (!ctx) return;

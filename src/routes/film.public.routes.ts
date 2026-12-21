@@ -67,7 +67,7 @@ async function languagesOf(film: any) {
 
 /* ---------- home (V1) ---------- */
 
-router.get("/home", requireAuth, async (req, res) => {
+router.get("/home", async (req, res) => {
   const q = localeQuery.safeParse(req.query);
   if (!q.success) return res.status(400).json(q.error.flatten());
   const { locale } = q.data;
@@ -228,7 +228,7 @@ async function topicsOfFilm(filmId: string, locale: string) {
   }));
 }
 
-router.get("/films/:id", requireAuth, async (req, res) => {
+router.get("/films/:id", async (req, res) => {
   const q = localeQuery.safeParse(req.query);
   if (!q.success) return res.status(400).json(q.error.flatten());
   const { locale } = q.data;
@@ -261,7 +261,7 @@ router.get("/films/:id", requireAuth, async (req, res) => {
   });
 });
 
-router.get("/films/:id/languages", requireAuth, async (req, res) => {
+router.get("/films/:id/languages", async (req, res) => {
   const film = await findFilm(req.params.id, { visibleOnly: true });
   if (!film) return res.status(404).json({ message: "Film not found" });
   const l = await languagesOf(film);
@@ -276,7 +276,7 @@ router.get("/films/:id/languages", requireAuth, async (req, res) => {
 
 /* ---------- Group Mode (V13) ---------- */
 
-router.get("/films/:id/study", requireAuth, async (req, res) => {
+router.get("/films/:id/study", async (req, res) => {
   const q = localeQuery.safeParse(req.query);
   if (!q.success) return res.status(400).json(q.error.flatten());
   const { locale } = q.data;
@@ -326,7 +326,7 @@ router.get("/films/:id/study", requireAuth, async (req, res) => {
 
 /* ---------- season page with timeline (V10) ---------- */
 
-router.get("/film-seasons/:id", requireAuth, async (req, res) => {
+router.get("/film-seasons/:id", async (req, res) => {
   const q = localeQuery.safeParse(req.query);
   if (!q.success) return res.status(400).json(q.error.flatten());
   const { locale } = q.data;
@@ -377,7 +377,7 @@ router.get("/film-seasons/:id", requireAuth, async (req, res) => {
 
 /* ---------- topics across films (V11) ---------- */
 
-router.get("/topics", requireAuth, async (req, res) => {
+router.get("/topics", async (req, res) => {
   const q = localeQuery.safeParse(req.query);
   if (!q.success) return res.status(400).json(q.error.flatten());
   const { locale } = q.data;
@@ -432,7 +432,7 @@ router.get("/topics", requireAuth, async (req, res) => {
   });
 });
 
-router.get("/topics/:topicId", requireAuth, async (req, res) => {
+router.get("/topics/:topicId", async (req, res) => {
   const q = localeQuery.safeParse(req.query);
   if (!q.success) return res.status(400).json(q.error.flatten());
   const { locale } = q.data;
