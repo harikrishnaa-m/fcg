@@ -25,7 +25,11 @@ const schema = z.object({
   MT_MODEL: z.string().default("claude-sonnet-5-5"),
 });
 
-const parsed = schema.safeParse(process.env);
+// an empty line such as `MUX_TOKEN_ID=` in .env means "not set", not ""
+const definedEnv = Object.fromEntries(
+  Object.entries(process.env).filter(([, value]) => value !== undefined && value.trim() !== "")
+);
+const parsed = schema.safeParse(definedEnv);
 if (!parsed.success) {
   console.error(
     "Invalid environment variables:",
