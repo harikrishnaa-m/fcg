@@ -102,20 +102,23 @@ router.get("/home", requireAuth, async (req, res) => {
       number: s.number,
       title: t?.title ?? s.title,
       description: t?.description ?? null,
+      // films: films
+      //   .filter((f) => f.film_season_id === s.id)
+      //   .sort((a, b) => (a.item.anchor_ms ?? BIG) - (b.item.anchor_ms ?? BIG))
+      //   .map((c) => ({
+      //     id: c.item.id,
+      //     kind: presentItem(c.item).card?.kind ?? null,
+      //     appears_at:
+      //       c.item.anchor_ms == null ? null : formatTimecode(c.item.anchor_ms),
+      //     anchor_ms: c.item.anchor_ms,
+      //     title: c.data.title ?? null,
+      //     subtitle: c.data.subtitle ?? null,
+      //     locale: c.locale,
+      //     fallback: c.fallback,
+      //   })),
       films: films
         .filter((f) => f.film_season_id === s.id)
-        .sort((a, b) => (a.item.anchor_ms ?? BIG) - (b.item.anchor_ms ?? BIG))
-        .map((c) => ({
-          id: c.item.id,
-          kind: presentItem(c.item).card?.kind ?? null,
-          appears_at:
-            c.item.anchor_ms == null ? null : formatTimecode(c.item.anchor_ms),
-          anchor_ms: c.item.anchor_ms,
-          title: c.data.title ?? null,
-          subtitle: c.data.subtitle ?? null,
-          locale: c.locale,
-          fallback: c.fallback,
-        })),
+        .map((f) => filmCard(f, locale)),
     };
   });
 
@@ -486,18 +489,15 @@ router.get("/topics/:topicId", requireAuth, async (req, res) => {
         film: filmCard(f, locale),
         cards: cards
           .filter((c) => c.item.video_id === f.id)
-          .sort(
-            (a, b) =>
-              (a.item.anchor_seconds ?? BIG) - (b.item.anchor_seconds ?? BIG)
-          )
+          .sort((a, b) => (a.item.anchor_ms ?? BIG) - (b.item.anchor_ms ?? BIG))
           .map((c) => ({
             id: c.item.id,
             kind: presentItem(c.item).card?.kind ?? null,
             appears_at:
-              c.item.anchor_seconds == null
+              c.item.anchor_ms == null
                 ? null
-                : formatTimecode(c.item.anchor_seconds * 1000),
-            anchor_seconds: c.item.anchor_seconds,
+                : formatTimecode(c.item.anchor_ms),
+            anchor_ms: c.item.anchor_ms,
             title: c.data.title ?? null,
             subtitle: c.data.subtitle ?? null,
             locale: c.locale,
