@@ -36,7 +36,11 @@ main() {
   fi
 
   echo "==> Starting containers"
-  "${compose[@]}" up -d --remove-orphans
+  if ! "${compose[@]}" up -d --remove-orphans; then
+    echo "==> Containers failed to start. Recent logs:"
+    "${compose[@]}" logs --tail 40 api worker
+    exit 1
+  fi
 
   echo "==> Waiting for the API to be healthy"
   local id status=""
