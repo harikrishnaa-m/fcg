@@ -104,6 +104,8 @@ export async function signedPlaybackUrl(
 
   if (!media || media.status !== "ready" || !media.mux_playback_id)
     return { ok: false, error: "Video is not ready yet", code: 409 };
+  if (!env.MUX_SIGNING_KEY || !env.MUX_PRIVATE_KEY)
+    return { ok: false, error: "Legacy Mux playback is not configured", code: 409 };
 
   const token = await mux.jwt.signPlaybackId(media.mux_playback_id, {
     keyId: env.MUX_SIGNING_KEY,

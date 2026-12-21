@@ -1,11 +1,9 @@
 import { Router } from "express";
 import { supabaseAdmin } from "../config/supabase";
-import { requireAuth } from "../middleware/auth";
 import { uuidParam } from "../middleware/validate";
 import { paging } from "../utils/paging";
 
 const router = Router();
-router.use(requireAuth);
 router.param("id", uuidParam);
 
 const VIDEO =

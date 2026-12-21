@@ -35,6 +35,7 @@ import scripture from "./scripture.routes";
 import films from "./films.routes";
 import scenes from "./scenes.routes";
 import mt from "./mt.routes";
+import releases from "./releases.routes";
 const router = Router();
 router.use(requireAuth, requireStaff, auditWrites);
 
@@ -51,6 +52,7 @@ router.use(scenes);
 router.use(scripture);
 router.use(mt);
 router.use("/media", requirePermission("film:write"), media);
+router.use("/releases", requirePermission("film:write"), releases);
 router.use(
   "/uploads",
   requirePermission("film:write", "content:write"),

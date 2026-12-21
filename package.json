@@ -6,6 +6,7 @@
     "test": "echo \"Error: no test specified\" && exit 1",
     "dev": "ts-node-dev --respawn src/server.ts",
     "build": "tsc",
+    "worker": "ts-node src/worker/encode.ts",
     "start": "node dist/server.js"
   },
   "keywords": [],
@@ -13,6 +14,8 @@
   "license": "ISC",
   "description": "",
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1194.0",
+    "@aws-sdk/s3-request-presigner": "^3.1194.0",
     "@mux/mux-node": "^15.5.1",
     "@supabase/supabase-js": "^2.120.0",
     "cors": "^2.8.6",
