@@ -109,8 +109,10 @@ npm run migrate
 ## Deployment
 
 Production runs on a VPS with Docker Compose: Caddy for HTTPS, the API, and
-the FFmpeg worker. See [DEPLOYMENT.md](DEPLOYMENT.md) for the full setup and
-everyday operations.
+the FFmpeg worker. Every merge into `main` is typechecked, built into images
+in GitHub Actions, pushed to GHCR and deployed, with an automatic rollback if
+the new version is unhealthy. Pull requests run the same checks first. See
+[DEPLOYMENT.md](DEPLOYMENT.md) for the full setup and everyday operations.
 
 The `Dockerfile` has three stages: `build`, `worker` and `api`. The API is the
 last stage, so hosts that build without a target (such as Render) get the API.

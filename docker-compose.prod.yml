@@ -1,6 +1,7 @@
 # Production stack for the VPS: Caddy (HTTPS) -> API, plus the FFmpeg worker.
-# Use it through deploy/deploy.sh, or:
-#   docker compose -f docker-compose.prod.yml --env-file .env up -d --build
+# Use it through deploy/deploy.sh. Images come from:
+#   - GitHub Actions: IMAGE_REPO=ghcr.io/<owner>/<repo>, IMAGE_TAG=<commit sha>, pulled
+#   - a build on the server: genesis-backend/<service>:local-<sha>, built here
 name: genesis
 
 x-logging: &logging
@@ -14,7 +15,7 @@ services:
     build:
       context: .
       target: api
-    image: genesis-backend-api:latest
+    image: ${IMAGE_REPO:-genesis-backend}/api:${IMAGE_TAG:-local}
     env_file: .env
     environment:
       NODE_ENV: production
@@ -31,7 +32,7 @@ services:
     build:
       context: .
       target: worker
-    image: genesis-backend-worker:latest
+    image: ${IMAGE_REPO:-genesis-backend}/worker:${IMAGE_TAG:-local}
     env_file: .env
     environment:
       NODE_ENV: production
@@ -66,7 +67,7 @@ services:
     build:
       context: .
       target: build
-    image: genesis-backend-build:latest
+    image: ${IMAGE_REPO:-genesis-backend}/migrate:${IMAGE_TAG:-local}
     env_file: .env
     command: ["npx", "knex", "migrate:latest", "--knexfile", "knexfile.ts"]
     profiles: ["tools"]

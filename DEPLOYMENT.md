@@ -133,15 +133,17 @@ alias dc='docker compose -f /opt/genesis/docker-compose.prod.yml --env-file /opt
 
 ### Deploy new code
 
-Push the commits to GitHub first: the server pulls from there. Then use any of these:
+**Normally you do nothing:** merging a pull request into `main` deploys it through the
+[release pipeline](#release-pipeline-github-actions).
+
+Manual fallback, for when GitHub Actions is unavailable: this builds the images on the server.
 
 - **From your computer** (Git Bash, macOS, Linux): `bash deploy/remote-deploy.sh`
 - **From PowerShell:** `ssh -t azureuser@157.20.173.174 "bash /opt/genesis/deploy/deploy.sh"`
 - **On the server:** `bash /opt/genesis/deploy/deploy.sh`
-- **From GitHub:** Actions › *Deploy to VPS* › Run workflow (see below for the one-time setup).
 
-Options: `BRANCH=development` deploys another branch, `SKIP_MIGRATIONS=1` skips migrations, and
-`SKIP_PULL=1` deploys whatever is checked out.
+Options: `BRANCH=development` builds another branch, `SKIP_MIGRATIONS=1` skips migrations, and
+`SKIP_PULL=1` builds whatever is checked out.
 
 ### Logs, restarts, status
 
@@ -156,13 +158,19 @@ Logs rotate automatically (5 × 10 MB per service).
 
 ### Roll back
 
-```bash
-cd /opt/genesis
-git log --oneline -10               # find the last good commit
-git checkout <commit>
-SKIP_PULL=1 SKIP_MIGRATIONS=1 bash deploy/deploy.sh
-git checkout main                   # afterwards, when main is fixed
-```
+- **Automatic:** if a new version does not become healthy, `deploy.sh` starts the previous version
+  again by itself and the deploy fails (the last healthy version is recorded in
+  `/opt/genesis/.deploy-state`).
+- **By hand:** GitHub › Actions › *Build and deploy* › Run workflow, and enter the commit SHA of the
+  last good version as `ref`. It is rebuilt (mostly from cache) and deployed like any release.
+- **Without GitHub:**
+
+  ```bash
+  cd /opt/genesis
+  git log --oneline -10               # find the last good commit
+  git checkout <commit>
+  SKIP_PULL=1 SKIP_MIGRATIONS=1 bash deploy/deploy.sh
+  ```
 
 Migrations are not rolled back automatically. Undo a migration only if it is actually the cause
 (`dc --profile tools run --rm migrate npx knex migrate:rollback --knexfile knexfile.ts`), because
@@ -175,19 +183,90 @@ rolling back can drop data.
   5 minutes. A normal restart or deploy hands the job back at once without using an attempt.
 - Watch progress with `dc logs -f worker`.
 
-## Deploying from GitHub Actions (optional, one-time setup)
+## Release pipeline (GitHub Actions)
 
-The workflow in [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml) typechecks the
-code and then runs `deploy.sh` on the server over SSH. It runs only when started by hand. To
-deploy on every push to `main`, add `push: { branches: [main] }` under `on:`.
+```text
+pull request ──► CI: typecheck, build, Docker build        (.github/workflows/ci.yml)
+      │ merge
+      ▼
+push to main ──► 1. typecheck + build
+                 2. build api, worker and migrate images, push to GHCR tagged with the commit SHA
+                 3. SSH to the server: check out that commit, pull the images, run migrations,
+                    start, wait for health; on failure start the previous version again
+                 4. public check of https://genesisbackend.qmarkdesk.com/health
+                                                           (.github/workflows/deploy.yml)
+```
 
-1. Create a key just for GitHub Actions (on your computer):
-   `ssh-keygen -t ed25519 -N "" -f genesis-actions -C github-actions`
-2. Allow it on the server: append `genesis-actions.pub` to `/home/azureuser/.ssh/authorized_keys`.
-3. In GitHub › Settings › Environments, create an environment named `production` and add:
-   - secret `VPS_SSH_KEY`: the contents of the private key file `genesis-actions`
-   - secret `VPS_KNOWN_HOSTS`: the output of `ssh-keyscan 157.20.173.174`
-4. Delete the local `genesis-actions` private key file.
+- Images live in GitHub's container registry at
+  `ghcr.io/pmqmark/first_century_genesis_backend/{api,worker,migrate}:<commit sha>`. The server
+  does not build anything, so deploys are fast and every release can be redeployed exactly.
+- The server is logged in to GHCR only during a deploy, with the workflow's temporary token.
+  No long-lived registry password is stored on it.
+- Deploys never overlap: a push made during a deploy waits for it.
+- Redeploy or roll back: Actions › *Build and deploy* › Run workflow, with a branch or commit SHA.
+
+### One-time setup
+
+1. **SSH key for GitHub Actions.** Create it in your `.ssh` folder, never inside the repository.
+
+   PowerShell (Windows PowerShell drops a plain `""`, hence `'""'`):
+
+   ```powershell
+   ssh-keygen -t ed25519 -N '""' -f "$HOME\.ssh\genesis-actions" -C github-actions
+   Get-Content "$HOME\.ssh\genesis-actions.pub" | ssh azureuser@157.20.173.174 "cat >> ~/.ssh/authorized_keys"
+   ssh -i "$HOME\.ssh\genesis-actions" azureuser@157.20.173.174 "echo ok"   # prints ok, no password
+   ```
+
+   Command Prompt (cmd, prompt looks like `C:\Users\you>`):
+
+   ```bat
+   mkdir "%USERPROFILE%\.ssh" 2>nul
+   ssh-keygen -t ed25519 -N "" -f "%USERPROFILE%\.ssh\genesis-actions" -C github-actions
+   type "%USERPROFILE%\.ssh\genesis-actions.pub" | ssh azureuser@157.20.173.174 "cat >> ~/.ssh/authorized_keys"
+   ssh -i "%USERPROFILE%\.ssh\genesis-actions" azureuser@157.20.173.174 "echo ok"
+   ```
+
+   Git Bash, macOS or Linux:
+
+   ```bash
+   ssh-keygen -t ed25519 -N "" -f ~/.ssh/genesis-actions -C github-actions
+   ssh-copy-id -i ~/.ssh/genesis-actions.pub azureuser@157.20.173.174
+   ```
+
+2. **Production environment.** GitHub › repository › Settings › Environments › New environment,
+   named exactly `production`. Add two **environment secrets**:
+
+   | Secret | Value |
+   |---|---|
+   | `VPS_SSH_KEY` | the whole private key, including the `BEGIN` and `END` lines |
+   | `VPS_KNOWN_HOSTS` | the output of `ssh-keyscan 157.20.173.174` |
+
+   In PowerShell, these copy each value to the clipboard:
+
+   ```powershell
+   Get-Content "$HOME\.ssh\genesis-actions" -Raw | Set-Clipboard     # VPS_SSH_KEY
+   ssh-keyscan 157.20.173.174 2>$null | Set-Clipboard                # VPS_KNOWN_HOSTS
+   ```
+
+   In cmd: `clip < "%USERPROFILE%\.ssh\genesis-actions"` and
+   `ssh-keyscan 157.20.173.174 2>nul | clip`.
+
+   Then delete the private key file (`$HOME\.ssh\genesis-actions`); GitHub keeps its own copy.
+
+   Optional: under the environment's **Deployment protection rules**, add *Required reviewers*,
+   so every production deploy waits for someone to approve it.
+
+3. **Packages permission.** The workflow pushes images with its built-in token. If the first run
+   fails at *Build and push images* with `denied` or `permission_denied`, an organization owner
+   must allow it: Organization › Settings › Packages (package creation), and Organization ›
+   Settings › Actions › General › Workflow permissions › *Read and write permissions*.
+
+4. **Branch protection (recommended).** Settings › Branches › add a rule for `main`: require a
+   pull request, and require the status checks *Typecheck and build* and *Docker images build*.
+   Then nothing reaches production without passing CI.
+
+The first pipeline run moves the server from the images it built itself to the registry images.
+Nothing else changes; `.env` and the certificates are kept.
 
 ## Troubleshooting
 
