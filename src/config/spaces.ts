@@ -61,3 +61,11 @@ export function putObjectCommand(
     CacheControl: "public, max-age=31536000, immutable",
   });
 }
+
+export async function presignedDownloadUrl(key: string, seconds = 3600) {
+  return getSignedUrl(
+    spacesClient(),
+    new GetObjectCommand({ Bucket: spacesConfig().bucket, Key: key }),
+    { expiresIn: seconds }
+  );
+}

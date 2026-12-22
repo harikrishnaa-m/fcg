@@ -36,6 +36,8 @@ import films from "./films.routes";
 import scenes from "./scenes.routes";
 import mt from "./mt.routes";
 import releases from "./releases.routes";
+import previewPlay from "./previewPlay.routes";
+
 const router = Router();
 router.use(requireAuth, requireStaff, auditWrites);
 
@@ -43,6 +45,7 @@ router.use(users);
 // router.use(cards); // must come before catalog: it owns /videos/:videoId/cards
 router.use(content);
 router.use(preview);
+router.use(previewPlay);
 router.use(catalog);
 // router.use(placement);
 router.use(timeline);
