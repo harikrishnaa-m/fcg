@@ -41,11 +41,9 @@ async function filmOf(id: string) {
 
 function dbFail(res: Response, e: { code?: string; message: string }) {
   if (e.code === "23503")
-    return res
-      .status(409)
-      .json({
-        message: "Placements still use this item. Move or delete them first.",
-      });
+    return res.status(409).json({
+      message: "Placements still use this item. Move or delete them first.",
+    });
   if (e.code === "P0404") return res.status(404).json({ message: e.message });
   if (e.code === "P0409") return res.status(409).json({ message: e.message });
   if (e.code === "23514")
@@ -154,11 +152,9 @@ router.post(
         .status(400)
         .json({ message: "A shot must end after it starts" });
     if (film.runtime_ms && end > film.runtime_ms)
-      return res
-        .status(400)
-        .json({
-          message: `The shot ends after the end of the film (${film.runtime_ms} ms)`,
-        });
+      return res.status(400).json({
+        message: `The shot ends after the end of the film (${film.runtime_ms} ms)`,
+      });
     const clash = await shotClash(film.id, start, end);
     if (clash.length)
       return res
@@ -226,26 +222,20 @@ router.post(
         )
       );
       if (clash)
-        return res
-          .status(409)
-          .json({
-            message:
-              "Some shots overlap shots that already exist. Send replace: true to replace them all.",
-          });
+        return res.status(409).json({
+          message:
+            "Some shots overlap shots that already exist. Send replace: true to replace them all.",
+        });
     }
 
     for (let i = 0; i < list.length; i += 500) {
-      const { error } = await supabaseAdmin
-        .from("shots")
-        .insert(
-          list
-            .slice(i, i + 500)
-            .map((s) => ({
-              video_id: film.id,
-              start_ms: s.start,
-              end_ms: s.end,
-            }))
-        );
+      const { error } = await supabaseAdmin.from("shots").insert(
+        list.slice(i, i + 500).map((s) => ({
+          video_id: film.id,
+          start_ms: s.start,
+          end_ms: s.end,
+        }))
+      );
       if (error) return dbFail(res, error);
     }
 
@@ -670,12 +660,10 @@ router.post(
       });
     }
     if (errors.length)
-      return res
-        .status(400)
-        .json({
-          message: "Some suggestions are invalid, so none were saved",
-          errors,
-        });
+      return res.status(400).json({
+        message: "Some suggestions are invalid, so none were saved",
+        errors,
+      });
 
     const { data: created, error } = await supabaseAdmin
       .from("card_suggestions")
@@ -701,13 +689,11 @@ router.post(
       summary: `Added ${newIds.length} suggestion(s) from ${body.data.source}`,
       after: { ids: newIds, superseded: (old ?? []).length },
     });
-    res
-      .status(201)
-      .json({
-        created: newIds.length,
-        superseded: (old ?? []).length,
-        items: (created ?? []).map(suggestionView),
-      });
+    res.status(201).json({
+      created: newIds.length,
+      superseded: (old ?? []).length,
+      items: (created ?? []).map(suggestionView),
+    });
   }
 );
 
