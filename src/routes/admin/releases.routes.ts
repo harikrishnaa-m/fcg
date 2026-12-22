@@ -3,6 +3,7 @@ import { z } from "zod";
 import { supabaseAdmin } from "../../config/supabase";
 import { presignedUploadUrl } from "../../config/spaces";
 import { AuthRequest, requirePermission } from "../../middleware/auth";
+import { validateTimeline } from "../../services/timeline.service";
 
 const router = Router();
 router.use(requirePermission("film:write"));
@@ -89,11 +90,14 @@ router.post("/films/:filmId/sources/audio", async (req: AuthRequest, res) => {
 router.post("/films/:filmId/encode", async (req: AuthRequest, res) => {
   const filmId = uuid.safeParse(req.params.filmId);
   if (!filmId.success) return res.status(400).json({ message: "Invalid film id" });
+  const sourceVideoId = uuid.safeParse(req.body?.source_video_id);
+  if (!sourceVideoId.success)
+    return res.status(400).json({ message: "source_video_id must be a uuid" });
   const { data: video } = await supabaseAdmin
     .from("media_assets")
     .select("id,source_object_key")
     .eq("source_kind", "video")
-    .eq("id", req.body.source_video_id)
+    .eq("id", sourceVideoId.data)
     .like("source_object_key", `sources/${filmId.data}/video/%`)
     .maybeSingle();
   if (!video?.source_object_key)
@@ -128,24 +132,47 @@ router.get("/films/:filmId/releases", async (req, res) => {
 });
 
 router.post("/films/:filmId/releases/:releaseId/publish", async (req, res) => {
-  const { data: release } = await supabaseAdmin
+  const filmId = uuid.safeParse(req.params.filmId);
+  const releaseId = uuid.safeParse(req.params.releaseId);
+  if (!filmId.success || !releaseId.success)
+    return res.status(400).json({ message: "Invalid film or release id" });
+
+  const { data: release, error: releaseError } = await supabaseAdmin
     .from("film_releases")
     .select("id,status,master_object_key,cdn_master_url")
-    .eq("id", req.params.releaseId)
-    .eq("film_id", req.params.filmId)
+    .eq("id", releaseId.data)
+    .eq("film_id", filmId.data)
     .maybeSingle();
+  if (releaseError) throw releaseError;
   if (!release) return res.status(404).json({ message: "Release not found" });
   if (release.status !== "draft" || !release.master_object_key || !release.cdn_master_url)
     return res.status(409).json({ message: "Release is not encoded and valid" });
-  await supabaseAdmin.from("film_releases").update({ status: "draft" }).eq("film_id", req.params.filmId).eq("status", "published");
-  const { data, error } = await supabaseAdmin
-    .from("film_releases")
-    .update({ status: "published", published_at: new Date().toISOString() })
-    .eq("id", release.id)
-    .select()
-    .single();
-  if (error) return res.status(400).json({ message: error.message });
-  res.json(data);
+
+  // release gate: a timeline with errors must not reach viewers
+  const { data: film, error: filmError } = await supabaseAdmin
+    .from("videos")
+    .select("id,runtime_ms")
+    .eq("id", filmId.data)
+    .maybeSingle();
+  if (filmError) throw filmError;
+  if (!film) return res.status(404).json({ message: "Film not found" });
+  const validation = await validateTimeline(film);
+  if (!validation.ok)
+    return res.status(409).json({
+      message: "The timeline has errors; fix them before publishing",
+      validation,
+    });
+
+  const { data, error } = await supabaseAdmin.rpc("publish_film_release", {
+    p_film_id: filmId.data,
+    p_release_id: releaseId.data,
+  });
+  if (error) {
+    if (error.code === "P0002") return res.status(404).json({ message: "Release not found" });
+    if (error.code === "P0001") return res.status(409).json({ message: "Release is not a draft" });
+    return res.status(400).json({ message: error.message });
+  }
+  res.json({ ...data, warnings: validation.warnings });
 });
 
 export default router;

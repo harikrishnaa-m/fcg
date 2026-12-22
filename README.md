@@ -5,7 +5,7 @@ cards, hotspots, multilingual audio, multilingual subtitles, and a
 DigitalOcean Spaces/ CDN delivery pipeline.
 
 For the frontend-specific public API handoff, see
-[VIEWER_INTEGRATION.md](D:/QMark/first_century_genesis_backend/VIEWER_INTEGRATION.md).
+[VIEWER_INTEGRATION.md](VIEWER_INTEGRATION.md).
 
 ## Architecture
 
@@ -81,15 +81,17 @@ GET /health
 
 ### Run the encoding worker
 
-The worker continuously polls for pending encoding jobs:
+The worker continuously polls for queued encoding jobs (FFmpeg and ffprobe must
+be on the `PATH`):
 
 ```bash
 npm run worker
 ```
 
-For production, run the API and worker as separate processes or containers.
-The worker image in `Dockerfile` includes FFmpeg, and `docker-compose.yml`
-contains a worker service.
+A failed job is retried up to 3 times. A job whose worker stops is handed back
+to the queue: at once on a normal stop, or after about 5 minutes without a
+heartbeat after a crash. When no audio track was uploaded for a film, the
+source video's own sound becomes its only audio rendition.
 
 ### Build and start
 
@@ -98,12 +100,26 @@ npm run build
 npm start
 ```
 
-Apply the database migration using the project's configured PostgreSQL
-connection:
+Apply the database migrations (needs `DATABASE_URL` in `.env`):
 
 ```bash
-npx knex migrate:latest --knexfile knexfile.ts
+npm run migrate
 ```
+
+## Deployment
+
+Production runs on a VPS with Docker Compose: Caddy for HTTPS, the API, and
+the FFmpeg worker. Every merge into `main` is typechecked, built into images
+in GitHub Actions, pushed to GHCR and deployed, with an automatic rollback if
+the new version is unhealthy. Pull requests run the same checks first. See
+[DEPLOYMENT.md](DEPLOYMENT.md) for the full setup and everyday operations.
+
+The `Dockerfile` has three stages: `build`, `worker` and `api`. The API is the
+last stage, so hosts that build without a target (such as Render) get the API.
+`Dockerfile.worker` builds the worker alone.
+
+Publishing a release runs the timeline validation first. A release whose
+timeline has errors is refused with `409` and the validation report.
 
 ## Complete film workflow
 
@@ -246,7 +262,7 @@ Typical release contents include:
 master.m3u8
 video/index.m3u8
 video/init.mp4
-video/segment-00001.m4s
+video/segment-00000.m4s
 audio/en/index.m3u8
 audio/hi/index.m3u8
 timeline.json
@@ -733,7 +749,7 @@ Response: `202 Accepted`
   "id": "encoding-job-uuid",
   "film_id": "film-uuid",
   "source_video_id": "video-asset-uuid",
-  "status": "pending",
+  "status": "queued",
   "created_at": "2026-12-21T12:00:00.000Z"
 }
 ```
@@ -789,7 +805,17 @@ Response:
   "status": "published",
   "master_object_key": "films/film-uuid/v1/master.m3u8",
   "cdn_master_url": "https://cdn.example.com/films/film-uuid/v1/master.m3u8",
-  "published_at": "2026-12-21T12:25:00.000Z"
+  "published_at": "2026-12-21T12:25:00.000Z",
+  "warnings": 0
+}
+```
+
+If the film's timeline has errors, publishing is refused with `409 Conflict`:
+
+```json
+{
+  "message": "The timeline has errors; fix them before publishing",
+  "validation": { "ok": false, "errors": 1, "warnings": 0, "issues": [], "stats": {} }
 }
 ```
 
@@ -1088,11 +1114,11 @@ npm start         # Compiled API server
 
 ## Postman handover
 
-Import these files from the [`postman/`](D:/QMark/first_century_genesis_backend/postman)
+Import these files from the [`postman/`](postman)
 folder into Postman:
 
-- [`first-century-genesis.postman_collection.json`](D:/QMark/first_century_genesis_backend/postman/first-century-genesis.postman_collection.json)
-- [`first-century-genesis.local.postman_environment.json`](D:/QMark/first_century_genesis_backend/postman/first-century-genesis.local.postman_environment.json)
+- [`first-century-genesis.postman_collection.json`](postman/first-century-genesis.postman_collection.json)
+- [`first-century-genesis.local.postman_environment.json`](postman/first-century-genesis.local.postman_environment.json)
 
 The collection has separate **Admin** and **Viewer** folders.
 

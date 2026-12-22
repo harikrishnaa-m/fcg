@@ -3,6 +3,8 @@ import { z } from "zod";
 
 const schema = z.object({
   PORT: z.coerce.number().default(5000),
+  // reverse proxies in front of the API (Caddy on the VPS = 1); 0 when exposed directly
+  TRUST_PROXY: z.coerce.number().int().min(0).default(0),
   CORS_ORIGINS: z.string().default("*"),
   SUPABASE_URL: z.string().url(),
   SUPABASE_ANON_KEY: z.string().min(1),
@@ -23,7 +25,11 @@ const schema = z.object({
   MT_MODEL: z.string().default("claude-sonnet-5-5"),
 });
 
-const parsed = schema.safeParse(process.env);
+// an empty line such as `MUX_TOKEN_ID=` in .env means "not set", not ""
+const definedEnv = Object.fromEntries(
+  Object.entries(process.env).filter(([, value]) => value !== undefined && value.trim() !== "")
+);
+const parsed = schema.safeParse(definedEnv);
 if (!parsed.success) {
   console.error(
     "Invalid environment variables:",

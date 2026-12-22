@@ -3,11 +3,14 @@
   "version": "1.0.0",
   "main": "index.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1",
     "dev": "ts-node-dev --respawn src/server.ts",
     "build": "tsc",
+    "start": "node dist/server.js",
     "worker": "ts-node src/worker/encode.ts",
-    "start": "node dist/server.js"
+    "worker:prod": "node dist/worker/encode.js",
+    "migrate": "knex migrate:latest --knexfile knexfile.ts",
+    "migrate:status": "knex migrate:list --knexfile knexfile.ts",
+    "typecheck": "tsc --noEmit"
   },
   "keywords": [],
   "author": "",
@@ -32,7 +35,11 @@
     "@types/express": "^5.0.6",
     "@types/node": "^26.6.12",
     "@types/pg": "^8.23.1",
+    "ts-node": "^10.9.2",
     "ts-node-dev": "^2.0.0",
     "typescript": "^5.9.3"
+  },
+  "engines": {
+    "node": ">=22"
   }
 }

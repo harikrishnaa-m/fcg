@@ -1,0 +1,79 @@
+# Production stack for the VPS: Caddy (HTTPS) -> API, plus the FFmpeg worker.
+# Use it through deploy/deploy.sh. Images come from:
+#   - GitHub Actions: IMAGE_REPO=ghcr.io/<owner>/<repo>, IMAGE_TAG=<commit sha>, pulled
+#   - a build on the server: genesis-backend/<service>:local-<sha>, built here
+name: genesis
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+services:
+  api:
+    build:
+      context: .
+      target: api
+    image: ${IMAGE_REPO:-genesis-backend}/api:${IMAGE_TAG:-local}
+    env_file: .env
+    environment:
+      NODE_ENV: production
+      PORT: "5000"
+      TRUST_PROXY: "1" # Caddy is the one proxy in front of the API
+    expose:
+      - "5000" # reachable only by Caddy on the internal network
+    init: true
+    restart: unless-stopped
+    stop_grace_period: 15s
+    logging: *logging
+
+  worker:
+    build:
+      context: .
+      target: worker
+    image: ${IMAGE_REPO:-genesis-backend}/worker:${IMAGE_TAG:-local}
+    env_file: .env
+    environment:
+      NODE_ENV: production
+    volumes:
+      - encode-scratch:/app/runtime # source downloads + HLS output while a job runs
+    cpus: "${WORKER_CPUS:-1}" # keep CPU free for the API while encoding
+    init: true # forwards SIGTERM and reaps ffmpeg processes
+    restart: unless-stopped
+    stop_grace_period: 30s
+    logging: *logging
+
+  caddy:
+    image: caddy:2-alpine
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      DOMAIN: "${DOMAIN:-genesisbackend.qmarkdesk.com}"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data # TLS certificates: keep this volume
+      - caddy-config:/config
+    restart: unless-stopped
+    logging: *logging
+
+  # one-off: docker compose -f docker-compose.prod.yml --profile tools run --rm migrate
+  migrate:
+    build:
+      context: .
+      target: build
+    image: ${IMAGE_REPO:-genesis-backend}/migrate:${IMAGE_TAG:-local}
+    env_file: .env
+    command: ["npx", "knex", "migrate:latest", "--knexfile", "knexfile.ts"]
+    profiles: ["tools"]
+    logging: *logging
+
+volumes:
+  encode-scratch:
+  caddy-data:
+  caddy-config:
